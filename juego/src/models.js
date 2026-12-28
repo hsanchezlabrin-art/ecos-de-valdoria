@@ -7,13 +7,22 @@
   const box = (w, h, d) => geo(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d));
   const sphere = (r) => geo(`s${r}`, () => new THREE.SphereGeometry(r, 10, 8));
 
-  const mat = (color, extra = {}) =>
-    new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0.05, flatShading: true, ...extra });
+  // Con el aspecto nuevo (V.Pbr) cada pieza recibe su relieve según el color: piel, tela, cuero, metal…
+  const mat = (color, extra = {}, kind = null) =>
+    V.Pbr && V.Pbr.sets ? V.Pbr.part(color, extra, kind) : new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0.05, flatShading: true, ...extra });
 
   function part(g, m, x = 0, y = 0, z = 0) {
     const o = new THREE.Mesh(g, m);
     o.position.set(x, y, z);
     o.castShadow = true;
+    return o;
+  }
+
+  // Capa: tela simulada (o una tabla si no está V.Tela). y = altura de los hombros
+  function cape(w, h, m, y, z) {
+    if (!V.Tela) return part(box(w, h, 0.05), m, 0, y - h / 2, z);
+    const o = V.Tela.create(w, h, m);
+    o.position.set(0, y, z);
     return o;
   }
 
@@ -34,6 +43,8 @@
   };
   const FAMILY = { hammer: 'hammer', mace: 'hammer', hammer2h: 'hammer', sword: 'sword', dual: 'sword', spear: 'sword', daggers: 'sword', club: 'sword', bow: 'bow', crossbow: 'bow', staff: 'staff', wand: 'staff', launcher: 'staff', book: 'staff', bell: 'staff', scepter: 'staff' };
 
+  const ARMA = { dual: 'sword', daggers: 'dagger' }; // figura esculpida de cada forma, si se llama distinto
+
   function swordInto(g, blade, guard, grip, len) {
     g.add(part(box(0.07, len, 0.17), blade, 0, 0.13 + len / 2, 0));
     g.add(part(box(0.38 * Math.min(1, len + 0.2), 0.07, 0.12), guard, 0, 0.1, 0));
@@ -49,8 +60,10 @@
     const wood = mat(0x5b4129);
     const gold = mat(0x8a6d3b, { metalness: 0.25, roughness: 0.6 });
     let blade = mat(color || 0xc9ccd2, { metalness: 0.3, roughness: 0.62 });
-    const holder = (parent, upright) => {
+    const holder = (arm, upright) => {
       const g = new THREE.Group();
+      // Las figuras esculpidas doblan el codo: el arma va en el antebrazo
+      const parent = m.grip ? (arm === m.lArm ? m.lHand : m.rHand) : arm;
       if (upright) {
         g.position.set(0, -0.8, 0.08);
         g.rotation.x = 0.12;
@@ -58,11 +71,47 @@
         g.position.set(0, -0.82, 0.04);
         g.rotation.x = Math.PI / 2;
       }
+      if (m.grip) g.position.set(m.grip[0], m.grip[1], m.grip[2]);
       parent.add(g);
       m.weaponParts.push(g);
       return g;
     };
     let main = null;
+    // Arma esculpida: la hoja usa el material del grado, que se busca recién al llegar la malla
+    const arma = (par, name, k = 1, turn = 0) => {
+      const g = V.Figuras.solid(`arma_${name}`, { mats: { hoja: () => m.bladeMat } });
+      g.scale.y = k;
+      g.rotation.y = turn;
+      par.add(g);
+    };
+    if (V.Figuras && V.Figuras.on(`arma_${ARMA[shape] || shape}`)) {
+      const lit = { staff: [0x9fc4ff, 0x3a6ad0, 0.4], scepter: [0xffe08a, 0xd0a020, 0.35], launcher: [0x9fe08a, 0x2f8a2a, 0.3] }[shape];
+      const base = { bow: 0x6b4a2e, crossbow: 0x6b4a2e, wand: 0xd9b25f, bell: 0xd9b25f, book: 0x5d8fd8 }[shape] || 0xc9ccd2;
+      const metal = !['bow', 'crossbow', 'book', 'staff', 'launcher'].includes(shape);
+      blade = mat(color || (lit ? lit[0] : base), { vertexColors: true, flatShading: shape === 'staff', metalness: metal ? 0.3 : 0.05, roughness: 0.55, ...(lit ? { emissive: lit[1], emissiveIntensity: lit[2] } : {}) }, metal ? 'metal' : shape === 'staff' ? 'cristal' : 'cuero');
+      if (shape === 'bow' || shape === 'book') {
+        main = new THREE.Group();
+        if (shape === 'book') {
+          main.position.set(0.75, 1.55, 0.25);
+          main.rotation.set(0.5, 0.3, 0);
+          m.floatBook = main;
+          m.rig.add(main);
+        } else {
+          main.position.set(0, -0.8, 0.06);
+          if (m.grip) main.position.set(m.grip[0], m.grip[1], m.grip[2]);
+          (m.lHand || m.lArm).add(main);
+        }
+        m.weaponParts.push(main);
+      } else main = holder(m.rArm, ['staff', 'wand', 'bell', 'scepter'].includes(shape));
+      arma(main, ARMA[shape] || shape, 1, shape === 'crossbow' || shape === 'launcher' ? Math.PI : 0);
+      if (shape === 'dual' || shape === 'daggers') arma(holder(m.lArm), ARMA[shape], shape === 'dual' ? 0.88 : 1);
+      if (shape === 'club') blade = null;
+      m.weapon = main;
+      m.bladeMat = blade;
+      m.weaponShape = shape;
+      m.weaponType = FAMILY[shape] || 'sword';
+      return;
+    }
     switch (shape) {
       case 'hammer':
       case 'mace':
@@ -101,7 +150,8 @@
       case 'bow': {
         main = new THREE.Group();
         main.position.set(0, -0.8, 0.06);
-        m.lArm.add(main);
+        if (m.grip) main.position.set(m.grip[0], m.grip[1], m.grip[2]);
+        (m.lHand || m.lArm).add(main);
         m.weaponParts.push(main);
         const inner = new THREE.Group();
         inner.rotation.y = -Math.PI / 2;
@@ -184,7 +234,7 @@
     const root = new THREE.Group();
     const rig = new THREE.Group();
     root.add(rig);
-    const skin = mat(o.skin);
+    const skin = mat(o.skin, {}, 'piel');
     const body = mat(o.body);
     const legs = mat(o.legs);
     const dark = mat(0x2a2119);
@@ -205,16 +255,16 @@
     if (o.bigHead) head.scale.setScalar(1.18);
     rig.add(head);
     head.add(part(box(0.58, 0.58, 0.58), skin));
-    if (o.hair && !o.hat) head.add(part(box(0.64, 0.14, 0.64), mat(o.hair), 0, 0.3, -0.02));
+    if (o.hair && !o.hat) head.add(part(box(0.64, 0.14, 0.64), mat(o.hair, {}, 'pelo'), 0, 0.3, -0.02));
     if (o.longHair) {
-      head.add(part(box(0.6, 0.66, 0.14), mat(o.hair), 0, -0.1, -0.3));
+      head.add(part(box(0.6, 0.66, 0.14), mat(o.hair, {}, 'pelo'), 0, -0.1, -0.3));
       if (fem) {
         // mechones a los lados de la cara
-        head.add(part(box(0.08, 0.5, 0.3), mat(o.hair), 0.31, -0.08, -0.08));
-        head.add(part(box(0.08, 0.5, 0.3), mat(o.hair), -0.31, -0.08, -0.08));
+        head.add(part(box(0.08, 0.5, 0.3), mat(o.hair, {}, 'pelo'), 0.31, -0.08, -0.08));
+        head.add(part(box(0.08, 0.5, 0.3), mat(o.hair, {}, 'pelo'), -0.31, -0.08, -0.08));
       }
     }
-    if (o.beard) head.add(part(box(0.44, 0.3, 0.1), mat(o.hair), 0, -0.2, 0.31));
+    if (o.beard) head.add(part(box(0.44, 0.3, 0.1), mat(o.hair, {}, 'pelo'), 0, -0.2, 0.31));
     if (o.hat) {
       const hm = mat(o.hat);
       head.add(part(geo('brim', () => new THREE.CylinderGeometry(0.56, 0.56, 0.06, 10)), hm, 0, 0.3, 0));
@@ -271,7 +321,7 @@
       head.add(part(box(0.17, 0.13, 0.06), gm, 0.12, 0.17, 0.31), part(box(0.17, 0.13, 0.06), gm, -0.12, 0.17, 0.31));
       head.add(part(box(0.62, 0.05, 0.62), mat(0x3a2a1c), 0, 0.17, 0));
     }
-    if (o.cape) rig.add(part(box(0.74, 1.15, 0.06), mat(o.cape), 0, 1.33, -0.27));
+    if (o.cape) rig.add(cape(0.72, 1.2, mat(o.cape, { side: THREE.DoubleSide }), 1.9, -0.27));
     if (o.treeKing) {
       // Rey Tronco: copa de hojas como corona y ramas en los hombros
       const leaf = mat(o.crown);
@@ -358,8 +408,9 @@
     const root = new THREE.Group();
     const rig = new THREE.Group();
     root.add(rig);
-    const c = mat(o.color);
-    const d = mat(new THREE.Color(o.color).multiplyScalar(0.62));
+    const coat = o.dragon ? 'escama' : 'pelo';
+    const c = mat(o.color, {}, coat);
+    const d = mat(new THREE.Color(o.color).multiplyScalar(0.62), {}, coat);
     const black = mat(0x15110d);
 
     rig.add(part(box(o.wool ? 0.9 : 0.72, o.wool ? 0.8 : 0.62, 1.35), c, 0, 0.88, 0));
@@ -367,7 +418,7 @@
     const head = new THREE.Group();
     head.position.set(0, 1.02, 0.72);
     rig.add(head);
-    const hm = o.head ? mat(o.head) : c;
+    const hm = o.head ? mat(o.head, {}, coat) : c;
     head.add(part(box(0.5, 0.46, 0.52), hm, 0, 0, 0.2));
     head.add(part(box(0.3, 0.26, 0.34), o.head ? hm : d, 0, -0.08, 0.58));
     if (o.beak) head.add(part(box(0.16, 0.14, 0.24), mat(0xf2b13a), 0, -0.05, 0.62));
@@ -414,7 +465,7 @@
     const root = new THREE.Group();
     const rig = new THREE.Group();
     root.add(rig);
-    const c = mat(o.color);
+    const c = mat(o.color, {}, o.kind === 'bug' || o.kind === 'bat' ? 'pelo' : 'escama');
     const black = mat(0x15110d);
     const head = new THREE.Group();
     rig.add(head);
@@ -422,7 +473,7 @@
     let fly = 0;
     const eyes = (y, z, gap = 0.12, m = black) => head.add(part(box(0.08, 0.08, 0.04), m, gap, y, z), part(box(0.08, 0.08, 0.04), m, -gap, y, z));
     if (o.kind === 'mush') {
-      rig.add(part(box(0.5, 0.6, 0.5), mat(o.body), 0, 0.3, 0));
+      rig.add(part(box(0.5, 0.6, 0.5), mat(o.body, {}, 'piel'), 0, 0.3, 0));
       head.add(part(geo('mushcap', () => new THREE.CylinderGeometry(0.2, 0.62, 0.4, 8)), c, 0, 0.8, 0));
       head.add(part(box(0.12, 0.12, 0.04), mat(0xffffff), 0.25, 0.92, 0.42), part(box(0.1, 0.1, 0.04), mat(0xffffff), -0.2, 0.86, 0.45));
       eyes(0.42, 0.26);
@@ -461,7 +512,7 @@
         wings.push(g);
       }
     } else if (o.kind === 'slime') {
-      rig.add(part(box(0.9, 0.8, 0.9), mat(o.color, { transparent: true, opacity: 0.8, roughness: 0.2 }), 0, 0.4, 0));
+      rig.add(part(box(0.9, 0.8, 0.9), mat(o.color, { transparent: true, opacity: 0.8, roughness: 0.2 }, 'gel'), 0, 0.4, 0));
       rig.add(part(box(0.4, 0.4, 0.4), mat(new THREE.Color(o.color).multiplyScalar(0.6)), 0, 0.35, 0));
       eyes(0.55, 0.46, 0.18);
     } else if (o.kind === 'orb') {
@@ -483,8 +534,37 @@
     return { kind: 'blob', form: o.kind, root, rig, head, wings, fly, height: (o.h || 1.2) * s };
   }
 
+  // Figura esculpida en Blender (V.Figuras) con la misma forma de uso que las de bloques.
+  // Devuelve null si no existe: entonces se usa la de bloques.
+  function sculpted(id, kind, o, scale) {
+    const f = V.Figuras && V.Figuras.build(id);
+    if (!f) return null;
+    const B = f.B, x = f.data;
+    f.rig.scale.setScalar(scale);
+    const m = { fig: f, kind, root: f.root, rig: f.rig, head: B.head, scale, height: (kind === 'hum' ? 2.5 : kind === 'quad' ? 1.5 : o.h || 1.2) * scale };
+    if (kind === 'hum') Object.assign(m, { lArm: B.lArm, rArm: B.rArm, lLeg: B.lLeg, rLeg: B.rLeg, lHand: B.lAnte, rHand: B.rAnte, grip: x.mano || [0, -0.4, 0.03], weapon: null, weaponType: null, bladeMat: null, torsoMat: null, hasCape: true });
+    if (kind === 'quad') m.legs = [B.pataDL, B.pataDR, B.pataTL, B.pataTR].filter(Boolean);
+    if (kind === 'blob') Object.assign(m, { form: x.forma || o.kind, fly: { bug: 1.1, bat: 1.4, orb: 1 }[o.kind] || 0, wings: [] });
+    if (o.cape && x.capa) m.rig.add(cape(x.capa[0], x.capa[1], mat(o.cape, { side: THREE.DoubleSide }), x.capa[2], x.capa[3]));
+    if (kind === 'hum') {
+      const wt = o.weapon === false ? null : o.weaponType || (o.club ? 'club' : 'sword');
+      if (wt) makeWeapon(m, WEAPON_SHAPE[wt] || 'sword', o.weaponColor);
+    }
+    return m;
+  }
+
+  // Personaje de aldea: la figura esculpida npc_<id>, o la de bloques si no hay
+  function buildNpc(def) {
+    return sculpted(`npc_${def.id}`, 'hum', def.look, def.look.scale || 1) || buildHumanoid(def.look);
+  }
+
   // Elige el modelo según la forma del monstruo
+  let mobKeys = null;
   function buildMob(def) {
+    if (!mobKeys) mobKeys = new Map(Object.entries(V.Data.MOBS).map(([k, d]) => [d, k]));
+    const kind = def.kind === 'quad' || def.kind === 'hum' ? def.kind : 'blob';
+    const m = sculpted(mobKeys.get(def), kind, def, def.scale || 1);
+    if (m) return m;
     if (def.kind === 'quad') return buildQuadruped(def);
     if (def.kind === 'hum') return buildHumanoid(def);
     return buildBlob(def);
@@ -499,6 +579,15 @@
   function buildPet(type, form = 'pet') {
     const L = PET_LOOK[type] || PET_LOOK.perro;
     const scale = form === 'pet' ? (type === 'buho' ? 0.38 : 0.45) : form === 'mount' ? 1.4 : 1.5;
+    const s = sculpted(`${type}_${form}`, 'quad', L, scale);
+    if (s) {
+      if (s.fig.B.alaL) s.wings = [s.fig.B.alaR, s.fig.B.alaL];
+      s.saddle = form === 'pet' ? 0 : (s.fig.data.silla || 1.25) * scale;
+      s.wag = type === 'perro' ? 1 : 0;
+      s.form = form;
+      s.petType = type;
+      return s;
+    }
     const m = buildQuadruped({ color: form === 'pet' ? L.color : form === 'mount' ? L.mount : L.glider, scale, mane: form !== 'pet' && type === 'perro' });
     const dark = mat(new THREE.Color(form === 'pet' ? L.color : L.mount).multiplyScalar(0.55));
     if (L.horns) {
@@ -532,6 +621,10 @@
 
   function animateModel(m, t, walk, atk, swim = 0) {
     const swing = atk > 0 ? Math.sin(Math.PI * (1 - atk)) : 0;
+    if (m.fig && !(swim > 0.01)) {
+      if (m.kind === 'hum' && m.rig.rotation.x !== 0 && !m.dying) m.rig.rotation.x = 0;
+      return V.Figuras.anima(m, t, walk, swing);
+    }
     if (m.kind === 'blob') {
       // Saltitos al moverse; los voladores flotan y aletean; al atacar se lanzan hacia adelante
       if (m.fly) {
@@ -716,7 +809,7 @@
     // Diamante Dorado en adelante: capa (si el personaje no trae una propia)
     if (gi >= 4 && !m.hasCape) {
       const capeM = mat({ arcoiris: 0xffffff, cometa: 0xd8e8f4, aurora: 0x3ab08a }[item.grade] || 0xb03a2a, { side: THREE.DoubleSide });
-      add(m.rig, part(box(tw - 0.04, 1.25, 0.05), capeM, 0, 1.3, -td / 2 - 0.04));
+      add(m.rig, cape(tw - 0.04, 1.25, capeM, 1.92, -td / 2 - 0.05));
       if (item.grade === 'arcoiris') m.armorRainbow.push(capeM);
     }
     // Arcoíris: casco épico (armaduras pesada y media) o corona (las demás)
@@ -741,5 +834,5 @@
     if (m.weaponGrade === 'arcoiris' && m.bladeMat) m.rainbowMats.push(m.bladeMat);
   }
 
-  V.Models = { mat, buildHumanoid, buildQuadruped, buildBlob, buildMob, buildPet, animateModel, animateDeath, setWeaponLook, setArmorLook, syncRainbow, ARMOR_STYLE: { GRADE_IDX, TRIM, GEM } };
+  V.Models = { mat, buildHumanoid, buildQuadruped, buildBlob, buildMob, buildNpc, buildPet, animateModel, animateDeath, setWeaponLook, setArmorLook, syncRainbow, ARMOR_STYLE: { GRADE_IDX, TRIM, GEM } };
 })();

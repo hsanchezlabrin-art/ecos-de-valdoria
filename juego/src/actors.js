@@ -475,7 +475,7 @@
       m.rig.updateMatrixWorld(true);
       m.cape.pin.getWorldPosition(_p);
       m.cape.cape.position.copy(m.rig.worldToLocal(_p));
-      m.cape.cape.rotation.set(m.capeLift || 0, 0, 0);
+      m.cape.cape.rotation.set(V.Tela ? 0 : m.capeLift || 0, 0, 0); // la tela simulada se levanta sola
     }
   }
 
@@ -865,8 +865,8 @@
       const cape = new THREE.Group();
       m.rig.add(cape);
       m.armorParts.push(cape);
-      const o = new THREE.Mesh(new THREE.BoxGeometry(torsoHalf * 2 * 0.9, hang, 0.015 * H), capeM);
-      o.position.y = -hang / 2;
+      const o = V.Tela ? V.Tela.create(torsoHalf * 1.9, hang * 1.15, capeM) : new THREE.Mesh(new THREE.BoxGeometry(torsoHalf * 2 * 0.9, hang, 0.015 * H), capeM);
+      if (!V.Tela) o.position.y = -hang / 2;
       o.castShadow = true;
       o.raycast = () => {};
       cape.add(o);

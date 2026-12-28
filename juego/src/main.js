@@ -93,10 +93,30 @@
     await V.Actors.preload((k) => progress('Dando forma a los héroes…', 0.16 + k * 0.12));
     progress('Moldeando las tierras de Valdoria…', 0.3);
     await frame();
+    // Aspecto nuevo: texturas PBR, sombras suaves y vegetación por código. Se prepara antes de armar el
+    // mundo; si algo falla (tarjeta sin WebGL2, por ejemplo) queda el aspecto de siempre.
+    let wild = null;
+    const modern = renderer.capabilities.isWebGL2 && !/[?&]clasico\b/.test(location.search);
+    if (modern) {
+      try {
+        V.Pbr.softShadows(sun);
+        V.Pbr.build(renderer, V.Gfx.maxQuality === 'ultra' ? 1024 : 512);
+        wild = V.Natura.take();
+      } catch (e) {
+        console.error('[gráficos]', e);
+      }
+    }
     G.world = buildWorld(scene);
+    if (wild) G.natura = V.Natura.build(scene, wild);
     G.world.zones = ZONES.filter((z) => z.id !== 'aldea'); // todas las zonas fuera de la aldea (con camino)
     V.Gfx.attach({ renderer, scene, sun, hemi, skyMesh: G.world.sky, water: G.world.water });
+    if (wild) {
+      if (V.Gfx.grass) V.Pbr.grass(V.Gfx.grass.mat);
+      V.Cine.install({ renderer, scene, camera, sun, skyMesh: G.world.sky, water: G.world.water });
+      G.dense = V.Pbr.denseGround(scene, G.world.terrain);
+    }
     V.Gfx.update(0, new THREE.Vector3(), null);
+    if (wild) V.Cine.update(0);
 
     progress('Despertando a los habitantes de la aldea…', 0.62);
     await frame();
@@ -120,6 +140,7 @@
 
   // ---------- Cámara ----------
 
+  let dustN = -1;
   const look = new THREE.Vector3();
   function updateCamera(dt) {
     const c = G.cam;
@@ -132,8 +153,25 @@
     look.set(t.x, t.y + 1.6, t.z);
     camera.lookAt(look);
     G.world.sky.position.copy(camera.position);
-    if (G.world.cull) G.world.cull(camera.position, camera.far);
+    if (G.world.cull) G.world.cull(camera.position, G.viewFar || camera.far);
     V.Gfx.update(dt, t, G.player ? G.player.pos : null);
+    if (G.natura) {
+      V.Cine.update(dt);
+      V.Pbr.shared.uFocus.value.set(G.player ? t.x : 1e4, t.y + 1.4, t.z);
+      camera.updateMatrixWorld();
+      G.natura.update(camera, t);
+      G.dense(t);
+      V.Tela.update(dt, t);
+      V.Figuras.update(dt, camera.position);
+      // Partículas: se rehacen si cambia la calidad
+      const n = V.Polvo.SIZE[V.Gfx.quality];
+      if (n !== dustN) {
+        dustN = n;
+        if (G.dust) G.dust.dispose();
+        G.dust = V.Polvo.create(renderer, scene, n);
+      }
+      if (G.dust) G.dust.update(dt, t, G.player ? t : null);
+    }
   }
 
   // ---------- Entrada ----------
@@ -358,6 +396,7 @@
       pv.model = V.Actors.buildHero(info.cls, info.sex);
       V.Models.setWeaponLook(pv.model, ITEMS[info.equip.weapon]);
       V.Models.setArmorLook(pv.model, ITEMS[info.equip.armor]);
+      if (V.Pbr) V.Pbr.dress(pv.model, false);
       pv.scene.add(pv.model.root);
     }
     $('pvName').textContent = info.name || 'Sin nombre';

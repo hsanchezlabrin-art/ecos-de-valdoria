@@ -2,10 +2,41 @@
 // La forma del terreno (alturas, zonas) vive en terrain.js, que también usa el servidor.
 (function () {
 const { ZONES, NPCS } = V.Data;
-const { buildHumanoid, mat } = V.Models;
+const { buildNpc } = V.Models;
 const { WORLD, WORLD_LIMIT, VILLAGE_R, WATER_Y, FIELD_ZONES, OUTER_ZONES, ss, lerp, rng, pathDist, heightAt, inVillage, zoneAt, layout } = V.Terrain;
 
 const THREE = window.THREE;
+
+// Material del decorado: con el aspecto nuevo (V.Pbr), madera, piedra, tejas o encalado según el color o
+// el tipo pedido; sin él, el color plano de siempre (la portada de la web)
+const mat = (color, extra = {}, set = null, opt = {}) => (V.Pbr && V.Pbr.sets ? V.Pbr.deco(color, { ...extra, ...opt }, set) : V.Models.mat(color, extra));
+
+// Objeto esculpido (V.Figuras) o null si no está el aspecto nuevo: entonces se arma con piezas simples
+const carved = (id, opt = {}) => (V.Figuras ? V.Figuras.solid(id, { lod: true, far: 1.6, ...opt }) : null);
+const _tinted = new Map();
+const tinted = (color, kind) => {
+  const k = `${color}${kind}`;
+  if (!_tinted.has(k)) _tinted.set(k, ['estuco', 'madera', 'ladrillo'].includes(kind) ? mat(color, { vertexColors: true, flat: false }, kind) : V.Pbr.part(color, { vertexColors: true, flatShading: false }, kind));
+  return _tinted.get(k);
+};
+let _window = null;
+function windowMat() {
+  if (!_window) {
+    _window = new THREE.MeshBasicMaterial({ color: 0xffc56b });
+    V.Gfx.glowNight(_window, 1.3, 1.2);
+  }
+  return _window;
+}
+// Casa esculpida de w × d metros
+function carvedHouse(id, h, wall, kind) {
+  const c = carved(id, { mats: { muro: () => tinted(wall, kind), tejado: () => tinted(h.roof, h.roof === 0xf4f8fc ? 'nieve' : 'piedra'), ventana: windowMat } });
+  if (c) {
+    c.position.set(h.x, heightAt(h.x, h.z), h.z);
+    c.rotation.y = h.rot;
+    c.scale.set(h.w / 5, 1, h.d / 4.5);
+  }
+  return c;
+}
 
 // ---------- Bloques de instancias (rendimiento) ----------
 // Con el mundo grande, árboles, rocas y adornos se agrupan en bloques de CHUNK metros: cada bloque
@@ -216,7 +247,12 @@ function campfire(scene, x, z, big = false) {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   const logM = mat(0x4a3424);
-  for (let i = 0; i < 4; i++) {
+  const logs = carved('obj_fogata');
+  if (logs) {
+    logs.position.copy(g.position);
+    scene.add(logs);
+  }
+  for (let i = 0; i < (logs ? 0 : 4); i++) {
     const l = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.4, 5), logM);
     l.rotation.z = Math.PI / 2;
     l.rotation.y = (i * Math.PI) / 4;
@@ -236,11 +272,13 @@ function campfire(scene, x, z, big = false) {
 
 function house(scene, h) {
   const { x, z, rot, w, d } = h;
+  const c = carvedHouse('obj_casa', h, h.wall || 0xd8c9a8, h.wall === 0x8a6a46 ? 'madera' : 'estuco');
+  if (c) return scene.add(c);
   const g = new THREE.Group();
   const y = heightAt(x, z);
   g.position.set(x, y, z);
   g.rotation.y = rot;
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 3, d), mat(h.wall || 0xd8c9a8));
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 3, d), mat(h.wall || 0xd8c9a8, {}, h.wall === 0x8a6a46 ? 'madera' : 'estuco'));
   wall.position.y = 1.5;
   wall.castShadow = wall.receiveShadow = true;
   const beams = mat(0x5a3e28);
@@ -249,7 +287,7 @@ function house(scene, h) {
     b.position.set((sx * w) / 2, 1.5, d / 2 + 0.02);
     g.add(b);
   }
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.8, 2.4, 4), mat(h.roof));
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.8, 2.4, 4), mat(h.roof, {}, h.roof === 0xf4f8fc ? 'nieve' : 'tejas'));
   roof.position.y = 4.2;
   roof.rotation.y = Math.PI / 4;
   roof.scale.set(1, 1, d / w);
@@ -276,7 +314,7 @@ function buildVillage(scene) {
   stall.rotation.y = Math.atan2(-sx, -sz);
   const table = new THREE.Mesh(new THREE.BoxGeometry(3, 1, 1.2), mat(0x6b4a2e));
   table.position.set(0, 0.5, 1.3);
-  const awning = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 2.6), mat(0x7a2630));
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 2.6), mat(0x7a2630, {}, 'estuco'));
   awning.position.set(0, 2.9, 0.6);
   awning.rotation.x = 0.18;
   for (const px of [-1.6, 1.6]) {
@@ -286,13 +324,18 @@ function buildVillage(scene) {
   }
   const goods = [0xc2413a, 0x3d6fc2, 0xd9b56a];
   goods.forEach((c, i) => {
-    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.34, 6), mat(c));
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.34, 6), mat(c, {}, 'estuco'));
     b.position.set(-0.8 + i * 0.8, 1.17, 1.3);
     stall.add(b);
   });
   stall.add(table, awning);
   stall.traverse((o) => (o.castShadow = true));
-  scene.add(stall);
+  const fine = carved('obj_puesto');
+  if (fine) {
+    fine.position.copy(stall.position);
+    fine.rotation.y = stall.rotation.y;
+  }
+  scene.add(fine || stall);
 
   // Santuario de la sanadora: piedra con un cristal que brilla
   const sn = NPCS.find((n) => n.id === 'sanadora');
@@ -304,13 +347,19 @@ function buildVillage(scene) {
   crystal.position.y = 1.45;
   const glow = new THREE.PointLight(0x7fe0b0, 1.2, 10, 2);
   glow.position.y = 1.6;
-  shrine.add(stone, crystal, glow);
+  const altar = carved('obj_santuario');
+  if (altar) {
+    altar.position.copy(shrine.position);
+    scene.add(altar);
+  }
+  shrine.add(crystal, glow);
+  if (!altar) shrine.add(stone);
   stone.castShadow = true;
   scene.add(shrine);
 
   // NPCs de la aldea
   const npcs = NPCS.map((def) => {
-    const model = def.prop ? propModel(def) : buildHumanoid(def.look);
+    const model = def.prop ? propModel(def) : buildNpc(def);
     model.root.position.set(def.x, heightAt(def.x, def.z), def.z);
     // Miran hacia el centro de su zona
     const home = zoneAt(def) || V.Data.ZONES[0];
@@ -333,7 +382,12 @@ function buildVillage(scene) {
     board.position.set(x, y + 1.9, z);
     board.rotation.y = -a;
     post.castShadow = board.castShadow = true;
-    scene.add(post, board);
+    const sign = carved('obj_letrero');
+    if (sign) {
+      sign.position.set(x, y, z);
+      sign.rotation.y = -a;
+      scene.add(sign);
+    } else scene.add(post, board);
     return { pos: new THREE.Vector3(x, y, z), height: 2.6, text: `${zn.name} · Nv ${zn.lvl}` };
   });
 
@@ -378,21 +432,29 @@ function buildZones(scene) {
     const g = new THREE.Group();
     g.position.set(m.x, m.y, m.z);
     g.rotation.y = m.rot;
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 6, 6), mat(0xe6dcc8));
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 6, 6), mat(0xe6dcc8, {}, 'ladrillo'));
     tower.position.y = 3;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.5, 1.6, 6), mat(0x8a3b2b));
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.5, 1.6, 6), mat(0x8a3b2b, {}, 'tejas'));
     cap.position.y = 6.8;
     const hub = new THREE.Group();
     hub.position.set(0, 5.6, 1.3);
     for (let i = 0; i < 4; i++) {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.4, 0.08), mat(0xf4f0e6));
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.4, 0.08), mat(0xf4f0e6, {}, 'madera', { obj: true }));
       blade.position.y = 1.7;
       const arm = new THREE.Group();
       arm.rotation.z = (i * Math.PI) / 2;
       arm.add(blade);
       hub.add(arm);
     }
-    g.add(tower, cap, hub);
+    const body = carved('obj_molino', { far: 2.2, mats: { muro: () => tinted(0xe6dcc8, 'piedra'), tejado: () => tinted(0xb84a34, 'piedra'), ventana: windowMat } });
+    if (body) {
+      body.position.copy(g.position);
+      body.rotation.y = g.rotation.y;
+      scene.add(body);
+      hub.clear();
+      hub.add(V.Figuras.solid('obj_aspas'));
+      g.add(hub);
+    } else g.add(tower, cap, hub);
     g.traverse((o) => (o.castShadow = true));
     scene.add(g);
     anim.mills.push(hub);
@@ -418,17 +480,17 @@ function buildZones(scene) {
     dummy.rotation.set(0.2, t.rot, 0.15);
   });
   // Vías de vagoneta
-  inst(new THREE.BoxGeometry(2.2, 0.12, 0.25), mat(0x5a3e28), L.rails.map((t) => ({ ...t, c: 0x5a3e28 })), (t) => {
+  inst(new THREE.BoxGeometry(2.2, 0.12, 0.25), mat(0xffffff, {}, 'madera'), L.rails.map((t) => ({ ...t, c: 0x5a3e28 })), (t) => {
     dummy.position.set(t.x, t.y + 0.06, t.z);
     dummy.rotation.set(0, t.rot + Math.PI / 2, 0);
   });
-  inst(new THREE.BoxGeometry(0.08, 0.1, 2.6), mat(0x8a8f9a, { metalness: 0.4 }), L.rails.flatMap((t) => [-0.6, 0.6].map((o) => ({ ...t, o, c: 0x8a8f9a }))), (t) => {
+  inst(new THREE.BoxGeometry(0.08, 0.1, 2.6), V.Models.mat(0xffffff, { metalness: 0.4 }), L.rails.flatMap((t) => [-0.6, 0.6].map((o) => ({ ...t, o, c: 0x8a8f9a }))), (t) => {
     dummy.position.set(t.x + Math.cos(t.rot) * t.o, t.y + 0.16, t.z - Math.sin(t.rot) * t.o);
     dummy.rotation.set(0, t.rot, 0);
   });
 
   // Murallas (Fábrica y Ciudadela)
-  many(new THREE.BoxGeometry(2.6, 1, 1.2).translate(0, 0.5, 0), mat(0xffffff), L.walls, (t) => {
+  many(new THREE.BoxGeometry(2.6, 1, 1.2).translate(0, 0.5, 0), mat(0xffffff, {}, 'ladrillo'), L.walls, (t) => {
     dummy.position.set(t.x, t.y - 0.2, t.z);
     dummy.rotation.set(0, t.rot + Math.PI / 2, 0);
     dummy.scale.set(1, t.h, 1);
@@ -436,12 +498,17 @@ function buildZones(scene) {
 
   // Casas de la Ciudadela: blancas con techos de colores
   for (const h of L.cityHouses) {
+    const c = carvedHouse('obj_casa_ciudad', h, 0xfffaf0, 'piedra');
+    if (c) {
+      scene.add(c);
+      continue;
+    }
     const g = new THREE.Group();
     g.position.set(h.x, heightAt(h.x, h.z), h.z);
     g.rotation.y = h.rot;
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(h.w, 4, h.d), mat(0xf6f3ea));
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(h.w, 4, h.d), mat(0xf6f3ea, {}, 'ladrillo'));
     wall.position.y = 2;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(h.w, h.d) * 0.78, 2.6, 4), mat(h.roof));
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(h.w, h.d) * 0.78, 2.6, 4), mat(h.roof, {}, 'tejas'));
     roof.position.y = 5.3;
     roof.rotation.y = Math.PI / 4;
     const door = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2, 0.1), mat(0x5a3e28));
@@ -467,11 +534,14 @@ function buildZones(scene) {
     top.position.y = 2.9;
     top.rotation.set(0.6, 0.6, 0);
     g.add(basin, water, column, top);
-    scene.add(g);
+    const fine = carved('obj_fuente', { far: 2 });
+    if (fine) fine.position.copy(g.position);
+    scene.add(fine || g);
   }
 
   // Lava de gelatina del Valle (charcos que tiemblan) y grietas
-  const jellyMat = new THREE.MeshStandardMaterial({ color: 0xff8a2a, roughness: 0.25, emissive: 0xc0400a, emissiveIntensity: 0.55, transparent: true, opacity: 0.92 });
+  const wet = (o) => (V.Pbr && V.Pbr.sets ? V.Pbr.shiny(new THREE.MeshPhysicalMaterial({ ...o, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 0.8 })) : new THREE.MeshStandardMaterial(o)); // barniz: gelatina y charcos reflejan el cielo
+  const jellyMat = wet({ color: 0xff8a2a, roughness: 0.25, emissive: 0xc0400a, emissiveIntensity: 0.55, transparent: true, opacity: 0.92 });
   const jelly = inst(new THREE.CylinderGeometry(1, 1.1, 0.35, 10).translate(0, 0.12, 0), jellyMat, L.jelly, (t) => {
     dummy.position.set(t.x, t.y, t.z);
     dummy.scale.set(t.s, 1, t.s);
@@ -483,6 +553,17 @@ function buildZones(scene) {
     dummy.scale.set(1, 1, t.s);
     dummy.rotation.set(0, t.rot, 0);
   });
+  // El vapor se deshace hacia arriba y en la base
+  let fadeTex = null;
+  const steamFade = () => {
+    if (fadeTex) return fadeTex;
+    const d = new Uint8Array(32 * 4);
+    for (let i = 0; i < 32; i++) d.fill(Math.round(255 * Math.min(1, i / 5) * Math.pow(1 - i / 31, 1.3)), i * 4, i * 4 + 4);
+    fadeTex = new THREE.DataTexture(d, 1, 32);
+    fadeTex.magFilter = fadeTex.minFilter = THREE.LinearFilter;
+    fadeTex.needsUpdate = true;
+    return fadeTex;
+  };
   // Géiseres: piedra con agujero y chorro de vapor que sube y baja
   for (const gz of L.geysers) {
     const g = new THREE.Group();
@@ -490,9 +571,14 @@ function buildZones(scene) {
     const ringM = new THREE.Mesh(new THREE.TorusGeometry(1, 0.35, 6, 10), mat(0x3a3532));
     ringM.rotation.x = Math.PI / 2;
     ringM.position.y = 0.2;
-    const steam = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.9, 6, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xf4f0e6, transparent: true, opacity: 0.35, depthWrite: false }));
+    const steam = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.9, 6, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xf4f0e6, transparent: true, opacity: 0.35, depthWrite: false, alphaMap: steamFade() }));
     steam.position.y = 3;
-    g.add(ringM, steam);
+    const mouth = carved('obj_geiser');
+    if (mouth) {
+      mouth.position.copy(g.position);
+      scene.add(mouth);
+      g.add(steam);
+    } else g.add(ringM, steam);
     scene.add(g);
     anim.geysers.push({ steam, phase: gz.x });
   }
@@ -506,9 +592,9 @@ function buildZones(scene) {
   for (const t of L.islets) {
     const g = new THREE.Group();
     g.position.set(t.x, t.y, t.z);
-    const rock = new THREE.Mesh(new THREE.ConeGeometry(t.s, t.s * 1.8, 6), mat(0x8a7a66));
+    const rock = new THREE.Mesh(new THREE.ConeGeometry(t.s, t.s * 1.8, 6), mat(0x8a7a66, {}, 'roca', { obj: true }));
     rock.rotation.x = Math.PI;
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(t.s, t.s, 0.5, 6), mat(0x7fb84a));
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(t.s, t.s, 0.5, 6), mat(0x7fb84a, {}, 'musgo', { obj: true }));
     top.position.y = t.s * 0.9 + 0.25;
     rock.position.y = 0;
     g.add(rock, top);
@@ -527,17 +613,18 @@ function buildZones(scene) {
     });
     scene.add(g);
   }
-  many(new THREE.CylinderGeometry(0.6, 0.7, 6, 8).translate(0, 3, 0), mat(0xf2efe6), L.pillars.map((t) => ({ ...t, c: t.c || 0xf2efe6 })), (t) => {
+  const pillars = many(new THREE.CylinderGeometry(0.6, 0.7, 6, 8).translate(0, 3, 0), mat(0xffffff, {}, 'ladrillo'), L.pillars.map((t) => ({ ...t, c: t.c || 0xf2efe6 })), (t) => {
     dummy.position.set(t.x, t.y, t.z);
     dummy.scale.set(1, t.h || 1, 1);
   });
+  if (V.Figuras && V.Figuras.on('obj_columna')) V.Figuras.instanced('obj_columna', pillars, tinted(0xffffff, 'estuco'));
 
   // Tierras lejanas: pirámides de bloques del desierto y charcos (pantano, oasis, charca de la Hidra)
-  many(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0), mat(0xe0c890, { flatShading: true }), L.pyramids.map((t) => ({ ...t, c: 0xe0c890 })), (t) => {
+  many(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0), mat(0xffffff, {}, 'ladrillo'), L.pyramids.map((t) => ({ ...t, c: 0xe0c890 })), (t) => {
     dummy.position.set(t.x, t.y - 0.3, t.z);
     dummy.scale.set(t.s * 1.4, t.s, t.s * 1.4);
   });
-  const pondMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.15, transparent: true, opacity: 0.85 });
+  const pondMat = wet({ color: 0xffffff, roughness: 0.15, transparent: true, opacity: 0.85 });
   many(new THREE.CylinderGeometry(1, 1, 0.08, 14), pondMat, L.ponds, (t) => {
     dummy.position.set(t.x, t.y, t.z);
     dummy.scale.set(t.s, 1, t.s);
@@ -558,8 +645,12 @@ function buildZones(scene) {
 // Objetos que hacen de NPC: vagoneta y portales
 function propModel(def) {
   const root = new THREE.Group();
+  const glyph = def.prop === 'cart' ? null : new THREE.MeshBasicMaterial({ color: V.Gfx.hot(def.portalColor || 0x9fd8ff, 1.4) });
+  const fine = V.Figuras && V.Figuras.solid(def.prop === 'cart' ? 'obj_vagoneta' : 'obj_portal', { pick: true, mats: { velo: glyph } });
+  if (fine) root.add(fine);
+  if (fine && def.prop === 'cart') return { root };
   if (def.prop === 'cart') {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1, 1.2), mat(0x6b4a2e));
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1, 1.2), mat(0x6b4a2e, {}, 'madera'));
     body.position.y = 0.9;
     const rim = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.15, 1.3), mat(0x8a8f9a, { metalness: 0.4 }));
     rim.position.y = 1.45;
@@ -574,13 +665,14 @@ function propModel(def) {
     }
   } else {
     // Portal: arco de piedra con un velo de luz
-    const arch = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.28, 6, 16), mat(0xf2efe6));
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.28, 6, 16), mat(0xf2efe6, {}, 'ladrillo'));
     arch.position.y = 1.9;
     const veil = new THREE.Mesh(new THREE.CircleGeometry(1.4, 20), new THREE.MeshBasicMaterial({ color: V.Gfx.hot(def.portalColor || 0x9fd8ff, 1.4), transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
     veil.position.y = 1.9;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.3, 1.2), mat(0xd8d4cc));
+    const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.3, 1.2), mat(0xd8d4cc, {}, 'ladrillo'));
     base.position.y = 0.15;
-    root.add(arch, veil, base);
+    root.add(veil);
+    if (!fine) root.add(arch, base);
     root.userData.veil = veil;
   }
   root.traverse((o) => (o.castShadow = true));
@@ -591,9 +683,9 @@ function buildWorld(scene) {
   const sky = buildSky(scene);
   const terrain = buildTerrain();
   scene.add(terrain);
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(WORLD * 1.4, WORLD * 1.4, 1, 1), V.Gfx.waterMaterial());
-  water.rotation.x = -Math.PI / 2;
-  water.position.y = WATER_Y;
+  if (V.Pbr && V.Pbr.sets) V.Pbr.dressTerrain(terrain);
+  const water = new THREE.Mesh(V.Gfx.waterGeometry(), V.Gfx.waterMaterial());
+  water.frustumCulled = false; // la malla acompaña a la cámara desde el shader
   water.renderOrder = 1;
   scene.add(water);
   buildVegetation(scene);

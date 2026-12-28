@@ -237,12 +237,14 @@
 
   // ---------- Vistas (modelo 3D + estado de animación) ----------
 
+  const _hit = new THREE.Vector3();
   function attachView(ent, model) {
     ent.model = model;
     ent.view = { walkBlend: 0, atkAnim: 0, deathK: 0, swim: 0, phase: Math.random() * 10 };
     model.root.position.set(ent.pos.x, ent.pos.y, ent.pos.z);
     model.root.rotation.y = ent.facing;
     G.scene.add(model.root);
+    if (V.Pbr) V.Pbr.dress(model);
   }
 
   function detachView(ent) {
@@ -263,6 +265,7 @@
     if (!p.model) return;
     setWeaponLook(p.model, ITEMS[p.equip.weapon]);
     setArmorLook(p.model, ITEMS[p.equip.armor]);
+    if (V.Pbr) V.Pbr.dress(p.model); // texturas y barniz de lo que se acaba de poner
     if (p.view) p.view.cast = undefined; // piezas nuevas: se revisa de nuevo quién proyecta sombra
   }
 
@@ -690,6 +693,7 @@
   function handleEvent(ev) {
     switch (ev.type) {
       case 'float':
+        if (G.dust && ev.ent && ev.ent.kind === 'mob' && (ev.cls === 'dmg' || ev.cls === 'crit')) G.dust.burst(_hit.set(ev.ent.pos.x, ev.ent.pos.y + ev.ent.height * 0.55, ev.ent.pos.z), ev.cls === 'crit' ? 0.16 : 0.05);
         UI.floatText(ev.ent.pos, ev.ent.height + ev.dh, ev.text, ev.cls);
         break;
       case 'ring':
@@ -1092,6 +1096,17 @@
   }
   function turretMesh(big) {
     const g = new THREE.Group();
+    const fine = V.Figuras && V.Figuras.solid(big ? 'mecha' : 'obj_totem');
+    if (fine) {
+      g.add(fine);
+      if (!big) {
+        const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), new THREE.MeshBasicMaterial({ color: V.Gfx.hot(0x9fd8ff, 2.2) }));
+        gem.position.y = 1.5;
+        g.add(gem);
+        g.userData.spin = gem;
+      }
+      return g;
+    }
     const metal = new THREE.MeshStandardMaterial({ color: big ? 0x8a8f9a : 0xb5703f, metalness: 0.3, roughness: 0.6 });
     const glow = new THREE.MeshBasicMaterial({ color: V.Gfx.hot(big ? 0xff9a4a : 0x9fd8ff, 2.2) });
     if (big) {
@@ -1134,6 +1149,11 @@
   // Polimorfia: el monstruo se ve como una oveja o un pollo de bloques
   const polyProtos = {};
   function sheepFor(form = 'sheep') {
+    const fine = V.Figuras && V.Figuras.solid(form === 'chicken' ? 'obj_pollo' : 'oveja');
+    if (fine) {
+      G.scene.add(fine);
+      return fine;
+    }
     if (!polyProtos[form]) {
       const g = new THREE.Group();
       const m = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, flatShading: true });
@@ -1452,7 +1472,9 @@
     top.position.y = 0.36;
     const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: V.Gfx.hot(0xffe9a0, 1.5) }));
     spark.position.y = 0.75;
-    g.add(base, top, spark);
+    const fine = V.Figuras && V.Figuras.solid('obj_cofre', { mats: { hoja: () => V.Pbr.part(color.getHex(), { vertexColors: true, flatShading: false, emissive: color.getHex(), emissiveIntensity: 0.2 }, 'cuero') } });
+    if (fine) g.add(fine, spark);
+    else g.add(base, top, spark);
     g.userData.spark = spark;
     g.traverse((o) => {
       o.raycast = () => {};
@@ -1490,6 +1512,8 @@
   // ---------- Invocaciones ----------
 
   function mechaMesh() {
+    const f = V.Figuras && V.Figuras.build('mecha');
+    if (f) return { root: f.root, legs: [f.B.lLeg, f.B.rLeg], arms: [f.B.lArm, f.B.rArm] };
     const g = new THREE.Group();
     const metal = new THREE.MeshStandardMaterial({ color: 0x8a8f9a, metalness: 0.3, roughness: 0.6 });
     const trim = new THREE.MeshStandardMaterial({ color: 0xb5703f, metalness: 0.3, roughness: 0.6 });
@@ -1653,11 +1677,12 @@
   // Compañero Halcón: vuela hasta el enemigo marcado y lo rodea
   const hawks = [];
   function spawnHawk(ent, target, dur) {
-    const g = new THREE.Group();
+    const fine = V.Figuras && V.Figuras.build('obj_halcon');
+    const g = fine ? fine.root : new THREE.Group();
     const brown = new THREE.MeshStandardMaterial({ color: 0x8a5a34, flatShading: true });
-    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.22, 0.6), brown));
-    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial({ color: 0xf4f0e6 })).translateZ(0.38).translateY(0.05));
-    const wings = [-1, 1].map((sx) => {
+    if (!fine) g.add(new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.22, 0.6), brown));
+    if (!fine) g.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial({ color: 0xf4f0e6 })).translateZ(0.38).translateY(0.05));
+    const wings = fine ? [fine.B.alaL, fine.B.alaR] : [-1, 1].map((sx) => {
       const wgt = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.04, 0.32), brown);
       wgt.position.x = 0.45 * sx;
       g.add(wgt);
@@ -2035,6 +2060,7 @@
       } else if (v.gemOn) {
         v.gemOn = false;
         setWeaponLook(ent.model, ITEMS[ent.equip.weapon]);
+        if (V.Pbr) V.Pbr.dress(ent.model);
       }
     }
     root.position.set(ent.pos.x, ent.pos.y, ent.pos.z);
@@ -2127,6 +2153,14 @@
     const len = Math.hypot(dx, dz);
     return { x: dx / len, z: dz / len };
   }
+
+  // Personajes que se mueven con su propia velocidad en el desenfoque de movimiento (tú y los cercanos)
+  if (V.Cine) V.Cine.bodies = () => {
+    const out = [];
+    if (P && P.model) out.push({ id: P, pos: P.pos, r: P.mounted ? 2.4 : 1.25, h: (P.height || 2.5) + (P.mounted ? 1.6 : 0.6) });
+    for (const q of net.players.values()) if (q !== P && q.model && P && Math.abs(q.pos.x - P.pos.x) + Math.abs(q.pos.z - P.pos.z) < 30) out.push({ id: q, pos: q.pos, r: 1.25, h: 3.1 });
+    return out;
+  };
 
   function update(dt) {
     const dir = keyDir();

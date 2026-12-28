@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muestra gráfica · Bosque</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #14181a; color: #f2ead8; font: 14px/1.4 system-ui, sans-serif; }
+  canvas { display: block; }
+  #ui { position: fixed; left: 12px; top: 12px; width: 232px; padding: 12px; background: rgba(16, 20, 18, .78); border-radius: 8px; display: grid; gap: 8px; }
+  #ui[hidden] { display: none; }
+  #ui.min > :not(#min) { display: none; }
+  #ui label { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+  #ui button, #ui a, #ui select { font: inherit; color: inherit; background: #35402f; border: 1px solid #5c6b50; border-radius: 5px; padding: 6px 9px; cursor: pointer; text-decoration: none; text-align: center; }
+  #ui input[type=range] { width: 100%; }
+  #ui input { accent-color: #9cc25a; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #fps { font-variant-numeric: tabular-nums; color: #c9d4b4; }
+  #msg { position: fixed; inset: 0; display: grid; place-items: center; }
+</style>
+</head>
+<body>
+<div id="msg">Haciendo crecer el bosque…</div>
+<div id="ui" hidden>
+  <button id="min" type="button">Ocultar o mostrar panel</button>
+  <div class="row"><a id="old" href="?antes=1">Antes</a><a id="new" href="?">Ahora</a></div>
+  <label for="hour">Hora del día</label><input id="hour" type="range" min="0" max="0.999" step="0.001">
+  <div id="tog"></div>
+  <select id="q" aria-label="Calidad"></select>
+  <div class="row"><button id="tour" type="button">Paseo</button><button id="face" type="button">Personaje</button></div>
+  <small>WASD: caminar · arrastrar: girar · rueda: acercar · espacio: atacar</small>
+  <span id="fps"></span>
+</div>
+<script src="../juego/vendor/three.min.js"></script>
+<script src="../juego/vendor/GLTFLoader.js"></script>
+<script src="../juego/vendor/SkeletonUtils.js"></script>
+<script>
+// Muestra del nuevo apartado gráfico: el Bosque de Árboles Gigantes y el Elfo, con el motor real del
+// juego. ?antes=1 enseña lo mismo con los gráficos publicados. Servir la carpeta y abrir /test/muestra.html
+const qs = new URLSearchParams(location.search);
+const OLD = qs.has('antes');
+const $ = (id) => document.getElementById(id);
+const load = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = `${src}?t=${Date.now()}`; s.onload = res; s.onerror = () => rej(new Error(src)); document.head.append(s); });
+(async () => {
+  for (const f of ['version', 'state', 'config', 'data', 'terrain', 'gfx', 'pbr', 'natura', 'cine', 'polvo', 'tela', 'figuras_datos', 'figuras', 'models', 'actors', 'world']) await load(`../juego/src/${f}.js`);
+  const base = document.createElement('base'); base.href = '../juego/'; document.head.prepend(base);
+  await V.Actors.request('elfo', 'm');
+  await V.Actors.preload(() => {});
+  await new Promise((r) => setTimeout(r, 30));
+  start();
+})().catch((e) => { $('msg').textContent = 'Error: ' + e.message; console.error(e); });
+
+function start() {
+  const G = V.G, { heightAt, collide } = V.Terrain;
+  if (qs.get('q')) V.Gfx.setQuality(qs.get('q'));
+  G.timeOverride = +(qs.get('hora') || 0.2);
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.prepend(renderer.domElement);
+  const scene = (G.scene = new THREE.Scene());
+  scene.fog = new THREE.Fog(0xcdb898, 70, 270);
+  const camera = (G.camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 1400));
+  G.renderer = renderer;
+  const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x4a3b28, 0.62);
+  const sun = new THREE.DirectionalLight(0xffe0b0, 1.25);
+  sun.castShadow = true;
+  Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 220 });
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.02;
+  scene.add(hemi, sun, sun.target);
+
+  const zone = V.Data.ZONES.find((z) => z.id === (qs.get('zona') || 'bosque'));
+  if (!OLD) V.Pbr.softShadows(sun);
+  if (!OLD) V.Pbr.build(renderer, 1024);
+  const set = OLD ? null : V.Natura.take();
+  const world = (G.world = V.World.buildWorld(scene));
+  let natura = null, dust = null, dense = null;
+  if (!OLD) {
+    natura = V.Natura.build(scene, set);
+  }
+  V.Gfx.attach({ renderer, scene, sun, hemi, skyMesh: world.sky, water: world.water });
+  if (!OLD) {
+    dense = V.Pbr.denseGround(scene, world.terrain);
+    V.Pbr.grass(V.Gfx.grass.mat);
+    V.Cine.install({ renderer, scene, camera, sun, skyMesh: world.sky, water: world.water });
+    dust = V.Polvo.create(renderer, scene);
+  }
+
+  const hero = V.Actors.buildHero('elfo', 'm');
+  V.Models.setWeaponLook(hero, V.Data.ITEMS[V.Data.weaponFor('elfo', 'azul')]);
+  if (!OLD) V.Pbr.dress(hero);
+  scene.add(hero.root);
+  const pos = new THREE.Vector3(+(qs.get('x') || (qs.has('zona') ? zone.x : -40)), 0, +(qs.get('z') || (qs.has('zona') ? zone.z : 36)));
+  let yaw = 0, walk = 0, atk = 0, tour = qs.has('paseo'), tourA = 0;
+  const cam = G.cam;
+  Object.assign(cam, { yaw: +(qs.get('yaw') || 2.4), pitch: +(qs.get('pitch') || 0.34), dist: +(qs.get('dist') || 11) });
+  V.Cine.bodies = () => [{ id: 'yo', pos, r: 1.25, h: 3 }];
+
+  const keys = {};
+  addEventListener('keydown', (e) => { keys[e.code] = 1; if (e.code === 'Space') { hit(); e.preventDefault(); } if (/^(Key[WASD]|Arrow)/.test(e.code)) tour = false; });
+  addEventListener('keyup', (e) => (keys[e.code] = 0));
+  function hit() { atk = 1; setTimeout(() => dust && dust.burst(pos.clone().add(new THREE.Vector3(Math.sin(yaw) * 1.1, 1.5, Math.cos(yaw) * 1.1)), 0.14), 260); }
+  let drag = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY]));
+  addEventListener('pointerup', () => (drag = null));
+  addEventListener('pointermove', (e) => { if (!drag) return; cam.yaw -= (e.clientX - drag[0]) * 0.006; cam.pitch = Math.min(1.35, Math.max(-0.35, cam.pitch + (e.clientY - drag[1]) * 0.005)); drag = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener('wheel', (e) => (cam.dist = Math.min(30, Math.max(2.6, cam.dist * (1 + Math.sign(e.deltaY) * 0.1)))));
+  const resize = () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); V.Gfx.resize(); };
+  addEventListener('resize', resize);
+  resize();
+
+  // Panel
+  $('ui').hidden = qs.has('limpio');
+  $('min').onclick = () => $('ui').classList.toggle('min');
+  $('old').href = location.pathname + '?antes=1';
+  $('new').href = location.pathname;
+  $('hour').value = G.timeOverride;
+  $('hour').oninput = (e) => (G.timeOverride = +e.target.value);
+  $('tour').onclick = () => (tour = !tour);
+  $('face').onclick = () => { cam.dist = 3.4; cam.pitch = 0.08; cam.yaw = yaw + 0.5; tour = false; };
+  for (const q of ['baja', 'media', 'alta', 'ultra']) $('q').add(new Option(V.Gfx.PRESETS[q].label, q));
+  $('q').value = V.Gfx.quality;
+  $('q').onchange = (e) => { V.Gfx.setQuality(e.target.value); };
+  if (!OLD) for (const [k, l] of [['atmos', 'Dispersión atmosférica'], ['clouds', 'Nubes volumétricas'], ['shafts', 'Rayos de luz'], ['blur', 'Desenfoque de movimiento'], ['dust', 'Partículas en GPU']]) {
+    const lab = document.createElement('label'), i = document.createElement('input');
+    i.type = 'checkbox'; i.checked = true;
+    i.onchange = () => (k === 'dust' ? dust && (dust.mesh.visible = i.checked) : (V.Cine.on[k] = i.checked));
+    lab.append(i, l); $('tog').append(lab);
+  }
+
+  const look = new THREE.Vector3(), dir = new THREE.Vector3();
+  let last = performance.now(), acc = 0, fr = 0;
+  function step(dt) {
+    G.time += dt;
+    dir.set((keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), 0, (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0));
+    if (tour) { tourA += dt * 0.16; const R = 20; dir.set(zone.x + Math.cos(tourA) * R - pos.x, 0, zone.z + Math.sin(tourA) * R - pos.z); cam.yaw += dt * 0.12; }
+    else if (dir.lengthSq()) dir.applyAxisAngle(THREE.Object3D.DEFAULT_UP || new THREE.Vector3(0, 1, 0), cam.yaw);
+    const mv = dir.lengthSq() > 0.01;
+    if (mv) {
+      dir.normalize();
+      const want = Math.atan2(dir.x, dir.z);
+      yaw += Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw)) * Math.min(1, dt * 10);
+      pos.addScaledVector(dir, 7.2 * dt);
+      collide(pos, 0.45);
+    }
+    pos.y = heightAt(pos.x, pos.z);
+    walk += ((mv ? 1 : 0) - walk) * Math.min(1, dt * 10);
+    atk = Math.max(0, atk - dt * 2.4);
+    hero.root.position.copy(pos);
+    hero.root.rotation.y = yaw;
+    V.Models.animateModel(hero, G.time, walk, atk, 0);
+    const cp = Math.cos(cam.pitch), hy = cam.dist < 5 ? 1.75 : 1.6;
+    camera.position.set(pos.x + Math.sin(cam.yaw) * cp * cam.dist, pos.y + hy + Math.sin(cam.pitch) * cam.dist, pos.z + Math.cos(cam.yaw) * cp * cam.dist);
+    camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 0.5);
+    camera.lookAt(look.set(pos.x, pos.y + hy, pos.z));
+    camera.updateMatrixWorld();
+    world.sky.position.copy(camera.position);
+    world.cull(camera.position, G.viewFar || camera.far);
+    V.Gfx.update(dt, pos, pos);
+    if (!OLD) {
+      V.Cine.update(dt);
+      V.Pbr.shared.uFocus.value.set(pos.x, pos.y + 1.4, pos.z);
+      natura.update(camera, pos);
+      dense(pos);
+      V.Tela.update(dt, pos);
+      V.Figuras.update(dt, camera.position);
+      if (dust && dust.mesh.visible) dust.update(dt, pos, pos);
+    }
+    V.Gfx.render(scene, camera);
+  }
+  // Desfile para revisar modelos: await desfile('monstruos', 0) · 'heroes' · 'mascotas'
+  let parade = [];
+  window.desfile = async (what, from = 0, n = 8, gap = 2.6, norm = 0) => {
+    for (const m of parade) scene.remove(m.root);
+    parade = [];
+    const D = V.Data, M = V.Models;
+    let list = [];
+    if (what === 'monstruos') list = Object.values(D.MOBS).map((d) => [() => M.buildMob(d), d.boss ? 4 : 1]);
+    else if (what === 'mascotas') list = Object.keys(D.PETS).flatMap((k) => ['pet', 'mount', 'glider'].map((f) => [() => M.buildPet(k, f), 1]));
+    else if (what === 'gente') list = D.NPCS.filter((d) => !d.prop).map((d) => [() => M.buildNpc(d), 1]);
+    else for (const g of ['madera', 'cobre', 'dorado', 'arcoiris']) for (const r of ['humano', 'elfo', 'hada', 'lagarto', 'gnomo', 'oso']) if (D.CLASSES[r]) list.push([() => { const h = V.Actors.buildHero(r, 'm'); M.setWeaponLook(h, D.ITEMS[D.weaponFor(r, g)]); M.setArmorLook(h, D.ITEMS[D.armorFor(r, g)]); return h; }, 1, r]);
+    const total = list.length;
+    list = list.slice(from, from + n);
+    if (what === 'heroes') for (const l of list) await V.Actors.request(l[2], 'm');
+    list.forEach(([mk], i) => {
+      const m = mk();
+      if (!OLD) V.Pbr.dress(m);
+      const o = (i - (list.length - 1) / 2) * gap;
+      m.root.position.set(pos.x + Math.cos(cam.yaw) * o, 0, pos.z - Math.sin(cam.yaw) * o);
+      m.root.position.y = heightAt(m.root.position.x, m.root.position.z);
+      m.root.rotation.y = cam.yaw + 0.35;
+      m.root.traverse((x) => (x.castShadow = true));
+      if (norm) m.root.scale.setScalar(norm / m.height);
+      scene.add(m.root);
+      parade.push(m);
+      try { M.animateModel(m, 1 + i, 0, 0, 0); } catch (e) { console.error(e); }
+    });
+    hero.root.visible = false;
+    for (let i = 0; i < 80 && parade.some((m) => m.fig && !m.fig.ready); i++) await new Promise((r) => setTimeout(r, 50));
+    parade.forEach((m, i) => { try { M.animateModel(m, 1 + i, 0, 0, 0); } catch (e) { console.error(e); } });
+    for (let i = 0; i < 14; i++) { step(0.03); await new Promise((r) => setTimeout(r, 8)); }
+    return `${from}-${from + list.length} de ${total}`;
+  };
+  load('../test/medir.js');
+  window.SAMPLE = { get dense() { return scene.getObjectByName('suelo denso'); }, step, pos, hit, G, renderer, natura, dust, hero, set yaw(v) { yaw = v; }, keys };
+  $('msg').hidden = true;
+  $('msg').style.display = 'none';
+  (function loop(now) {
+    requestAnimationFrame(loop);
+    now = now || performance.now();
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    acc += dt; fr++;
+    if (acc > 0.5) { $('fps').textContent = `${Math.round(fr / acc)} cuadros por segundo`; acc = fr = 0; }
+    if (!window.PAUSE) step(dt);
+  })();
+}
+</script>
+</body>
+</html>

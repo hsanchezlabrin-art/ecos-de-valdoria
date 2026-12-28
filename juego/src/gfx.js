@@ -564,6 +564,19 @@
 
   // ---------- Agua ----------
 
+  // Olas de Gerstner: cada punto del agua describe un círculo, por eso las crestas salen afiladas y los
+  // valles anchos. La misma suma se usa para mover la malla, para la normal y para los reflejos.
+  const WAVES = `
+    const vec4 GW[5] = vec4[5](vec4(0.80, 0.60, 13.0, 0.115), vec4(-0.42, 0.91, 8.1, 0.075), vec4(0.98, -0.20, 5.2, 0.048), vec4(-0.75, -0.66, 3.3, 0.028), vec4(0.24, -0.97, 2.1, 0.016)); // dirección, largo y altura
+    void waves(vec2 p, float t, float amp, out vec3 disp, out vec3 n){ disp = vec3(0.0); n = vec3(0.0, 1.0, 0.0);
+      for (int i = 0; i < 5; i++){ vec4 w = GW[i]; float k = 6.2831853 / w.z, a = w.w * amp, f = k * dot(w.xy, p) - sqrt(9.8 * k) * t * 0.62, c = cos(f), s = sin(f), q = 0.75; disp += vec3(w.x * a * q * c / 0.5, a * s, w.y * a * q * c / 0.5); n -= vec3(w.x * k * a * c, q * k * a * s, w.y * k * a * c); } n = normalize(n); }`;
+  // Malla del agua: fina cerca de la cámara y cada vez más ancha hacia el horizonte
+  function waterGeometry() {
+    const N = 150, g = new THREE.PlaneGeometry(2, 2, N, N).rotateX(-Math.PI / 2), p = g.attributes.position;
+    const f = (u) => Math.sign(u) * (Math.abs(u) * 34 + Math.pow(Math.abs(u), 5) * 1000);
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, f(p.getX(i)), 0, f(p.getZ(i)));
+    return g;
+  }
   function waterMaterial() {
     return new THREE.ShaderMaterial({
       transparent: true,
@@ -583,17 +596,23 @@
         },
       ]),
       vertexShader: `
-        varying vec3 vW;
+        varying vec3 vW; varying vec2 vP0; varying float vAmp, vCrest; uniform float time;
+        ${GROUND_GLSL}
+        ${WAVES}
         #include <fog_pars_vertex>
         void main(){
-          vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz;
+          vec4 wp = vec4(position, 1.0); wp.xz += floor(cameraPosition.xz + 0.5); vP0 = wp.xz;
+          // En la orilla y a lo lejos el agua se aquieta
+          vAmp = smoothstep(0.15, 2.6, ${WATER_Y.toFixed(2)} - groundH(wp.xz)) * (1.0 - smoothstep(50.0, 130.0, length(position.xz)));
+          vec3 disp, wn; waves(wp.xz, time, vAmp, disp, wn); wp.xyz += disp; wp.y += ${WATER_Y.toFixed(2)}; vCrest = disp.y; vW = wp.xyz;
           vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
         }`,
       fragmentShader: `
         uniform float time; uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; uniform vec3 light; uniform float hdr;
-        varying vec3 vW;
+        varying vec3 vW; varying vec2 vP0; varying float vAmp, vCrest;
         ${GROUND_GLSL}
+        ${WAVES}
         ${NOISE_GLSL}
         #include <fog_pars_fragment>
         void main(){
@@ -602,17 +621,17 @@
           // Olas: suma de ondas y ruido que se desplaza
           float n1 = vnoise(p * 0.35 + vec2(time * 0.18, time * 0.07));
           float n2 = vnoise(p * 0.9 - vec2(time * 0.11, time * 0.21));
-          vec2 grad = vec2(
-            cos(p.x * 0.6 + time * 1.1) * 0.5 + cos((p.x + p.y) * 1.3 + time * 1.7) * 0.3 + (n1 - 0.5) * 1.2,
-            cos(p.y * 0.7 + time * 0.9) * 0.5 + cos((p.x - p.y) * 1.1 + time * 1.4) * 0.3 + (n2 - 0.5) * 1.2
-          );
-          vec3 n = normalize(vec3(-grad.x * 0.12, 1.0, -grad.y * 0.12));
+          vec3 wd, n; waves(vP0, time, max(vAmp, 0.25), wd, n);
+          n = normalize(n + vec3((n1 - 0.5) * 0.16 + cos((p.x + p.y) * 2.3 + time * 1.7) * 0.02, 0.0, (n2 - 0.5) * 0.16 + cos((p.x - p.y) * 2.1 + time * 1.4) * 0.02));
           vec3 v = normalize(cameraPosition - vW);
           float fres = pow(1.0 - max(dot(v, n), 0.0), 4.0);
           vec3 shallow = vec3(0.24, 0.42, 0.40);
           vec3 deep = vec3(0.07, 0.19, 0.25);
           vec3 base = mix(shallow, deep, smoothstep(0.0, 3.5, depth)) * light * 1.25;
           vec3 refl = mix(horizon, top, 0.35);
+          // La luz del sol se cuela por las crestas y las vuelve turquesa
+          float thru = smoothstep(-0.02, 0.20, vCrest) * (0.35 + 0.65 * pow(max(dot(-v, sunDir), 0.0), 2.0));
+          base += vec3(0.10, 0.42, 0.34) * sunColor * thru * 0.55 * smoothstep(0.1, 1.2, depth);
           vec3 c = mix(base, refl, 0.12 + 0.68 * fres);
           vec3 hv = normalize(sunDir + v);
           float spec = pow(max(dot(n, hv), 0.0), 220.0);
@@ -620,6 +639,7 @@
           // Espuma en la orilla
           float edge = 0.28 + 0.12 * sin(time * 1.6 + p.x * 0.7 + p.y * 0.5);
           float foam = (1.0 - smoothstep(0.0, edge, depth)) * smoothstep(0.35, 0.7, vnoise(p * 3.0 + time * 0.4) + 0.3);
+          foam = max(foam, smoothstep(0.15, 0.24, vCrest) * smoothstep(0.45, 0.75, vnoise(p * 2.2 + time * 0.3)) * 0.6);
           c = mix(c, light * 1.2, foam * 0.75);
           float a = mix(0.45, 0.9, smoothstep(0.0, 1.6, depth));
           a = max(a, foam * 0.8);
@@ -759,6 +779,8 @@
     const mk = (depth) =>
       new THREE.WebGLRenderTarget(1, 1, { type, depthBuffer: depth, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     const main = mk(true);
+    // Profundidad de la escena: la usan los efectos de V.Cine (atmósfera, nubes, desenfoque)
+    if (gl2) main.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
     const levels = [mk(false), mk(false), mk(false), mk(false)];
     const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
@@ -804,20 +826,22 @@
     );
     const final = shader(
       `uniform sampler2D tDiffuse; uniform sampler2D tBloom; uniform float bloom; uniform vec3 tint; uniform vec4 adj; varying vec2 vUv;
+       // Mapeo tonal de película (curva ACES): las luces fuertes se comprimen sin quemarse y las sombras
+       // ganan cuerpo. Se mezcla con una versión que conserva el tono para que los colores no se laven.
+       vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+       vec3 film(vec3 c){ vec3 x = pow(max(c, 0.0), vec3(2.2)) * 0.86; float m = max(x.r, max(x.g, x.b)) + 1e-5; vec3 k = x * (aces(vec3(m)).r / m); vec3 f = pow(min(mix(k, aces(x), 0.62) * 1.05, 1.0), vec3(1.0 / 2.2)); return mix(f, 1.0 - exp(-max(c, 0.0) * (1.0 + 0.55 * c)), 0.35); }
        void main(){
          vec3 c = texture2D(tDiffuse, vUv).rgb + texture2D(tBloom, vUv).rgb * bloom;
          c *= tint;
          float l = dot(c, vec3(0.299, 0.587, 0.114));
-         c = mix(vec3(l), c, 1.12);
-         c = (c - 0.5) * 1.07 + 0.5;
-         vec3 over = max(c - 0.8, 0.0);
-         c = mix(c, 0.8 + 0.2 * (1.0 - exp(-over / 0.2)), step(0.8, c));
+         c = film(mix(vec3(l), c, 1.10));
          vec2 d = vUv - 0.5;
          c *= 1.0 - dot(d, d) * 0.55;
          // Ajustes del jugador: gamma, brillo, contraste y saturación (x = brillo, y = contraste, z = saturación, w = gamma)
          c = pow(max(c, 0.0), vec3(1.0 / adj.w)) * adj.x;
          c = (c - 0.5) * adj.y + 0.5;
          c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, adj.z);
+         c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0; // sin franjas en los degradados del cielo
          gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
        }`,
       { tDiffuse: { value: null }, tBloom: { value: null }, bloom: { value: 0.4 }, tint: { value: sky.tint }, adj: { value: new THREE.Vector4(1, 1, 1, 1) } }
@@ -847,8 +871,18 @@
     function render(scene, camera) {
       renderer.setRenderTarget(main);
       renderer.render(scene, camera);
+      let src = main.texture;
+      if (V.Gfx.hook) {
+        try {
+          src = V.Gfx.hook(main, scene, camera);
+        } catch (e) {
+          // Un efecto que falla se apaga: el juego sigue
+          V.Gfx.hook = null;
+          console.error('[efectos]', e);
+        }
+      }
       // Brillo: zonas muy claras → cadena de reducciones → se suman de vuelta
-      bright.uniforms.tDiffuse.value = main.texture;
+      bright.uniforms.tDiffuse.value = src;
       bright.uniforms.texel.value.set(1 / main.width, 1 / main.height);
       pass(bright, levels[0]);
       for (let i = 1; i < levels.length; i++) {
@@ -864,7 +898,7 @@
         pass(up, levels[i - 1]);
       }
       renderer.autoClear = auto;
-      final.uniforms.tDiffuse.value = main.texture;
+      final.uniforms.tDiffuse.value = src;
       final.uniforms.tBloom.value = levels[0].texture;
       pass(final, null);
     }
@@ -918,7 +952,7 @@
     }
     const cam = G.camera;
     if (cam) {
-      cam.far = Math.max(far + 120, 300);
+      G.viewFar = cam.far = Math.max(far + 120, 300);
       cam.updateProjectionMatrix();
     }
   }
@@ -1275,7 +1309,7 @@
     sun.intensity = sky.sunI;
     hemi.color.copy(sky.hemiSky);
     hemi.groundColor.copy(sky.hemiGround);
-    hemi.intensity = sky.hemiI;
+    hemi.intensity = sky.hemiI * (V.Cine && V.Cine.state ? 1.12 + sky.night * 1.3 : 1); // el aspecto nuevo pide más luz ambiente, sobre todo de noche
     sun.position.set(center.x + sky.lightDir.x * 110, center.y + sky.lightDir.y * 110, center.z + sky.lightDir.z * 110);
     sun.target.position.copy(center);
     scene.fog.color.copy(sky.fog);
@@ -1335,6 +1369,8 @@
     buildGroundMaps,
     skyMaterial,
     waterMaterial,
+    waterGeometry,
+    WAVES,
     attach,
     update,
     render,
@@ -1365,5 +1401,13 @@
     },
     hot,
     sky,
+    hook: null, // efectos entre la escena y el brillo (V.Cine); recibe el dibujo y devuelve su textura
+    get grass() {
+      return grass;
+    },
+    GROUND_GLSL,
+    get groundMaps() {
+      return groundMaps;
+    },
   };
 })();
