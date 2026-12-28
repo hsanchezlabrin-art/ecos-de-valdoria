@@ -337,13 +337,31 @@ async function main() {
     ok(st.reports && st.reports.length === 1 && st.reports[0].name === 'Selene' && st.reports[0].history.length >= 2, 'el panel muestra el reporte con los últimos mensajes');
     const mres = await (await post('mute', { account: 'ana_01', minutes: 10 }, tok)).json();
     ok(mres.ok, 'el panel puede silenciar una cuenta');
+    // Cambio de contraseña desde el panel
+    ok((await post('setPassword', { user: 'ana_01', pass: 'nueva-clave-1' })).status === 401, 'sin sesión de admin no se cambia una contraseña');
+    ok((await post('setPassword', { user: 'ana_01', pass: '123' }, tok)).status === 400 && (await post('setPassword', { user: 'nadie', pass: 'nueva-clave-1' }, tok)).status === 404, 'se rechaza una contraseña corta y una cuenta que no existe');
+    const k1 = await connect();
+    k1.send({ t: 'login', v: V, user: 'ana_01', pass: 'secreto1' });
+    const k1Auth = await k1.next(['auth', 'authError']);
+    ok((await (await post('setPassword', { user: 'ANA_01', pass: 'nueva-clave-1' }, tok)).json()).ok && (await k1.next('kicked')).msg.includes('contraseña'), 'el panel cambia la contraseña y desconecta a quien estaba dentro');
+    const k2 = await connect();
+    k2.send({ t: 'resume', v: V, session: k1Auth.session });
+    ok((await k2.next(['auth', 'authError'])).t === 'authError', 'las sesiones anteriores dejan de servir');
+    k2.send({ t: 'login', v: V, user: 'ana_01', pass: 'secreto1' });
+    ok((await k2.next(['auth', 'authError'])).t === 'authError', 'la contraseña anterior deja de servir');
+    k2.send({ t: 'login', v: V, user: 'ana_01', pass: 'nueva-clave-1' });
+    const k2Auth = await k2.next(['auth', 'authError']);
+    ok(k2Auth.t === 'auth' && k2Auth.chars[0].name === 'Selene', 'se entra con la contraseña nueva y los personajes siguen ahí');
+    const lg = await (await fetch(`${H}/api/logs`, { headers: { Authorization: `Bearer ${tok}` } })).json();
+    ok(!JSON.stringify(lg).includes('nueva-clave-1'), 'la contraseña nueva no queda en el registro');
+    k2.ws.close();
     for (let i = 0; i < 5; i++) await post('login', { pass: 'otra-mala' });
     ok((await post('login', { pass: 'clave-de-prueba-admin' })).status === 429, 'tras 5 intentos fallidos se bloquea el acceso');
     await wait(400);
 
     const db = JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8'));
     const raw = JSON.stringify(db);
-    ok(!raw.includes('secreto1') && !raw.includes(a.session), 'contraseñas y sesiones no se guardan en claro');
+    ok(!raw.includes('secreto1') && !raw.includes('nueva-clave-1') && !raw.includes(a.session), 'contraseñas y sesiones no se guardan en claro');
     ok(Object.keys(db.accounts).length === 3 && Object.keys(db.chars).length === 3 && !db.accounts.ciro, 'cuentas y personajes guardados en disco');
     ok(db.market && Array.isArray(db.market.list) && db.market.list.length === 0, 'el mercado queda guardado en el disco');
     console.log(`\nServidor OK: ${checks} comprobaciones superadas.`);

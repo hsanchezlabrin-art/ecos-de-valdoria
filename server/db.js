@@ -225,6 +225,20 @@ function listAccounts(q = '', limit = 200) {
   return { total: out.length, accounts: out.slice(0, limit) };
 }
 
+// Contraseña nueva puesta por un administrador: cierra todas las sesiones guardadas de la cuenta
+function setPassword(user, pass) {
+  const key = String(user || '').toLowerCase();
+  if (!own(db.accounts, key)) return { ok: false, status: 404, error: 'Esa cuenta no existe.' };
+  const acc = db.accounts[key];
+  const err = checkAccountInput(acc.user, undefined, pass);
+  if (err) return { ok: false, status: 400, error: err };
+  acc.salt = crypto.randomBytes(16).toString('hex');
+  acc.hash = hashPass(pass, acc.salt);
+  acc.sessions = [];
+  persist(true);
+  return { ok: true };
+}
+
 // Borra una cuenta con todos sus personajes (libera sus nombres)
 function deleteAccount(user) {
   const key = String(user || '').toLowerCase();
@@ -255,4 +269,4 @@ function saveMarket(m) {
   persist();
 }
 
-module.exports = { loadGuilds, saveGuilds, loadMarket, saveMarket, hasName, register, login, resume, logout, listChars, createChar, deleteChar, getChar, saveChar, nameAvailable, counts, listAccounts, deleteAccount, migrateChars, setMute, flush: () => persist(true), MAX_CHARS, DIR };
+module.exports = { loadGuilds, saveGuilds, loadMarket, saveMarket, hasName, register, login, resume, logout, listChars, createChar, deleteChar, getChar, saveChar, nameAvailable, counts, listAccounts, deleteAccount, migrateChars, setMute, setPassword, flush: () => persist(true), MAX_CHARS, DIR };

@@ -286,6 +286,24 @@
           await act('deleteAccount', { user: a.user }, del);
           loadAccounts();
         });
+        const key = el('button', null, 'Cambiar contraseña');
+        key.addEventListener('click', () => {
+          const row = key.closest('tr');
+          if (row.nextSibling && row.nextSibling.dataset.clave) return row.nextSibling.remove();
+          const inp = el('input', { type: 'text', maxLength: 72, placeholder: 'Contraseña nueva (6 o más caracteres)', autocomplete: 'off', style: 'min-width:270px' });
+          const ok = el('button', { class: 'gold' }, 'Guardar');
+          const no = el('button', null, 'Cancelar');
+          const form = el('tr', null, el('td', { colSpan: 6 }, el('b', null, `Contraseña nueva para «${a.user}»: `), inp, ' ', ok, ' ', no));
+          form.dataset.clave = '1';
+          no.addEventListener('click', () => form.remove());
+          ok.addEventListener('click', async () => {
+            if (inp.value.length < 6) return toast('La contraseña debe tener al menos 6 caracteres.', true);
+            if (await act('setPassword', { user: a.user, pass: inp.value }, ok)) form.remove();
+          });
+          inp.addEventListener('keydown', (e) => e.key === 'Enter' && ok.click());
+          row.after(form);
+          inp.focus();
+        });
         const chars = el('td', null);
         if (!a.chars.length) chars.append(el('span', { class: 'n', style: 'color:var(--dim)' }, 'ninguno'));
         a.chars.forEach((c, i) => {
@@ -301,7 +319,7 @@
             chars,
             el('td', null, fmtDate(a.created)),
             el('td', null, fmtDate(a.lastLogin)),
-            el('td', null, del)
+            el('td', null, key, ' ', del)
           )
         );
       }

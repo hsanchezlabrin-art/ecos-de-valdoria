@@ -332,6 +332,15 @@ function createAdmin(ctx) {
         restart(secs, typeof body.reason === 'string' ? body.reason.trim().slice(0, 80) : '');
         return reply(res, 200, { ok: true, msg: secs ? `El servidor se reiniciará en ${secs} s.` : 'Reiniciando el servidor…' });
       }
+      case 'setPassword': {
+        const user = String(body.user || '').toLowerCase();
+        if (!user) return reply(res, 400, { error: 'Falta la cuenta.' });
+        const r = DB.setPassword(user, body.pass);
+        if (!r.ok) return reply(res, r.status, { error: r.error });
+        for (const c of clients) if (c.acc && c.acc.user.toLowerCase() === user) kick(c, 'Un administrador cambió la contraseña de tu cuenta. Entra con la nueva.');
+        console.log(`[admin] contraseña cambiada: ${user}`); // nunca la contraseña
+        return reply(res, 200, { ok: true, msg: `Contraseña de «${user}» cambiada.` });
+      }
       case 'deleteAccount': {
         const user = String(body.user || '').toLowerCase();
         if (!user) return reply(res, 400, { error: 'Falta la cuenta.' });
