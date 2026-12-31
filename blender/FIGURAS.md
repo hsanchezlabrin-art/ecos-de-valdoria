@@ -60,3 +60,10 @@ En `test/muestra.html`:
 - `await probarVida()` pasa los 68 modelos por todas sus costumbres, pelea, muerte y regreso, y avisa de errores (menos de 1 minuto).
 - `await vida('lobo_madera', { en: [0.5, 3.2], hace: 'aulla' })` enseña un modelo en varios instantes;
   también acepta `vel`, `ataca`, `golpe`, `cae`, `habla` y `alerta`. `reparto([...])` pone varios modelos distintos en fila.
+
+## Texturas (todas por código, en `src/pbr.js`)
+
+- `RECIPES`: superficies que se repiten (corteza, pino, palmera, cactus, roca, madera…), con color y relieve.
+- `RAMAS`: ramitas con transparencia para las copas (`ramo`, `aguja`, `fronda`). Las usa `leafMaterial({ tex })` de `natura.js`.
+- `PINTAS`: dos láminas para personajes, monstruos y objetos esculpidos: piel, tela, cuero y pelo; piedra, madera, lana y escamas.
+  `PAINT2` dice qué canal, escala y fuerza lleva cada tipo de pieza (`pieza("madera")` en Blender).

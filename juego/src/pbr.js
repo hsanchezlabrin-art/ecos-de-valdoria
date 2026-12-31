@@ -15,6 +15,10 @@
       return mix(mix(h1(i,per,seed), h1(i+vec2(1,0),per,seed), f.x), mix(h1(i+vec2(0,1),per,seed), h1(i+vec2(1,1),per,seed), f.x), f.y); }
     float fb(vec2 uv, float per, int oct, float seed){ float s = 0.0, a = 0.5, t = 0.0; for (int i = 0; i < oct; i++){ s += a * vn(uv * per, per, seed + float(i)); t += a; per *= 2.0; a *= 0.5; } return s / t; }
     float rg(vec2 uv, float per, int oct, float seed){ float s = 0.0, a = 0.5, t = 0.0; for (int i = 0; i < oct; i++){ s += a * (1.0 - abs(vn(uv * per, per, seed + float(i)) * 2.0 - 1.0)); t += a; per *= 2.0; a *= 0.5; } return s / t; }
+    // Ruido estirado: per = cuántas celdas caben a lo ancho y a lo alto (así las vetas no dejan costura)
+    float va(vec2 uv, vec2 per, float seed){ vec2 p = uv * per, i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+      return mix(mix(h1(mod(i, per), 4096.0, seed), h1(mod(i+vec2(1,0), per), 4096.0, seed), f.x), mix(h1(mod(i+vec2(0,1), per), 4096.0, seed), h1(mod(i+vec2(1,1), per), 4096.0, seed), f.x), f.y); }
+    float fa(vec2 uv, vec2 per, int oct, float seed){ float s = 0.0, a = 0.5, t = 0.0; for (int i = 0; i < oct; i++){ s += a * va(uv, per, seed + float(i)); t += a; per *= 2.0; a *= 0.5; } return s / t; }
     // Celdas: x = distancia al centro, y = distancia al borde, z = número de la celda
     vec3 vo(vec2 p, vec2 per, float seed){ vec2 i = floor(p), f = fract(p); float a = 9.0, b = 9.0, id = 0.0;
       for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){ vec2 g = vec2(x, y); vec2 c = mod(i + g, per); vec2 o = h2(c, 4096.0, seed); float d = length(g + o * 0.86 + 0.07 - f);
@@ -44,17 +48,34 @@
       C = mix(vec3(0.40, 0.36, 0.30), vec3(0.62, 0.56, 0.46), m) * (0.86 + g * 0.28);
       for (int i = 0; i < 2; i++){ float n = 13.0 + float(i) * 15.0; vec3 v = vo(uv * n, vec2(n), 60.0 + float(i)); float on = step(0.72 + float(i) * 0.06, v.z) * smoothstep(0.40, 0.28, v.x) * smoothstep(0.38, 0.60, fb(uv, 3.0, 2, 71.0 + float(i))); float dome = sqrt(max(0.0, 1.0 - v.x * v.x * 6.0));
         H = mix(H, 0.55 + dome * 0.4, on); C = mix(C, vec3(0.52, 0.50, 0.47) * (0.75 + 0.5 * h1(vec2(floor(v.z * 97.0), 0.0), 97.0, 4.0)), on); R = mix(R, 0.7, on); }`,
-    // Roca: planos partidos, grietas y liquen
+    // Roca: capas inclinadas, pocas grietas finas, granos y liquen
     roca: `
-      vec2 w = uv + (vec2(fb(uv, 4.0, 3, 5.0), fb(uv, 4.0, 3, 6.0)) - 0.5) * 0.12; vec3 v = vo(w * 5.0, vec2(5.0), 7.0), v2 = vo(w * 13.0, vec2(13.0), 8.0); float r = rg(uv, 6.0, 5, 9.0), g = fb(uv, 80.0, 2, 10.0);
-      float crack = smoothstep(0.0, 0.07, v.y) * (0.6 + 0.4 * smoothstep(0.0, 0.10, v2.y)); H = crack * (0.42 + v.z * 0.22 + v2.z * 0.10) + r * 0.2 + g * 0.06;
-      C = mix(vec3(0.38), vec3(0.60, 0.585, 0.56), r * 0.5 + v.z * 0.5) * (0.6 + 0.4 * crack) * (0.9 + g * 0.2);
-      float li = smoothstep(0.60, 0.70, fb(uv, 7.0, 4, 12.0)); C = mix(C, vec3(0.62, 0.66, 0.46), li * 0.55); R = mix(0.82, 0.95, li);`,
-    // Corteza: placas verticales con surcos hondos
+      vec2 w = uv + (vec2(fb(uv, 3.0, 4, 5.0), fb(uv, 3.0, 4, 6.0)) - 0.5) * 0.20; vec3 v = vo(w * 4.0, vec2(4.0), 7.0); float r = rg(uv, 5.0, 5, 9.0), g = fb(uv, 80.0, 2, 10.0), big = fb(uv, 4.0, 5, 11.0);
+      float st = va(w, vec2(2.0, 16.0), 21.0) * 0.6 + va(w, vec2(4.0, 34.0), 22.0) * 0.4; float ck = abs(fb(w, 3.0, 4, 33.0) * 2.0 - 1.0), crack = smoothstep(0.0, 0.035, ck + 0.05 * smoothstep(0.45, 0.6, big)); float ch = smoothstep(0.0, 0.05, v.y);
+      H = (0.34 + v.z * 0.10 + st * 0.22 + big * 0.24) * (0.45 + 0.55 * crack) * (0.86 + 0.14 * ch) + r * 0.10 + g * 0.07;
+      C = mix(vec3(0.27, 0.265, 0.265), vec3(0.67, 0.65, 0.615), clamp((big - 0.5) * 1.5 + (st - 0.5) * 0.9 + 0.5, 0.0, 1.0)) * (0.55 + 0.45 * crack) * (0.93 + 0.07 * ch) * (0.86 + g * 0.28); C = mix(C, vec3(0.70, 0.69, 0.66), smoothstep(0.70, 0.78, fb(uv, 60.0, 2, 51.0)) * 0.5);
+      float li = smoothstep(0.60, 0.68, fb(uv, 6.0, 5, 12.0)); C = mix(C, vec3(0.62, 0.66, 0.46), li * 0.55); R = mix(0.84, 0.95, li);`,
+    // Corteza de árbol frondoso: crestas largas que se juntan y se separan, con vetas finas y liquen
     corteza: `
-      vec2 w = uv; w.x += (fb(uv, 4.0, 3, 5.0) - 0.5) * 0.10; vec3 v = vo(w * vec2(12.0, 4.0), vec2(12.0, 4.0), 3.0), v2 = vo(w * vec2(26.0, 7.0), vec2(26.0, 7.0), 13.0);
-      float fib = fb(uv * vec2(1.0, 0.125) * 8.0, 8.0, 5, 14.0), g = fb(uv, 90.0, 2, 15.0); float gr = smoothstep(0.02, 0.30, v.y), gs = smoothstep(0.0, 0.18, v2.y);
-      H = gr * (0.55 + v.z * 0.16) + gs * 0.14 + fib * 0.14 + g * 0.04; C = mix(vec3(0.22, 0.18, 0.15), vec3(0.62, 0.53, 0.43), gr * 0.65 + fib * 0.35) * (0.86 + v.z * 0.24) * (0.9 + 0.12 * gs); R = 0.93 - 0.08 * gr;`,
+      vec2 w = uv; w.x += (fa(uv, vec2(3.0, 3.0), 3, 5.0) - 0.5) * 0.16; float n = va(w, vec2(13.0, 3.0), 3.0) * 0.62 + va(w, vec2(26.0, 7.0), 13.0) * 0.38; float z = abs(n * 2.0 - 1.0);
+      float cr = smoothstep(0.02, 0.36, z), fib = fa(w, vec2(48.0, 5.0), 3, 14.0), g = fb(uv, 90.0, 2, 15.0), cut = smoothstep(0.0, 0.10, abs(va(w, vec2(9.0, 17.0), 23.0) * 2.0 - 1.0));
+      H = cr * (0.48 + 0.12 * step(0.5, n)) + fib * 0.26 * cr + cut * 0.08 + g * 0.05; C = mix(vec3(0.27, 0.225, 0.19), vec3(0.60, 0.525, 0.44), cr * 0.60 + fib * 0.40) * (0.88 + 0.12 * cut) * (0.90 + g * 0.2) * (0.86 + 0.28 * fb(uv, 3.0, 2, 31.0));
+      float li = smoothstep(0.58, 0.66, fb(uv, 6.0, 4, 41.0)) * cr; C = mix(C, vec3(0.55, 0.60, 0.44), li * 0.6); R = 0.94;`,
+    // Corteza de pino: escamas rojizas en capas
+    pino: `
+      vec2 w = uv + (vec2(fb(uv, 5.0, 3, 5.0), fb(uv, 5.0, 3, 6.0)) - 0.5) * 0.10; vec3 v = vo(w * vec2(9.0, 5.0), vec2(9.0, 5.0), 7.0); float fib = fa(uv, vec2(40.0, 9.0), 3, 14.0), g = fb(uv, 90.0, 2, 15.0);
+      float gr = smoothstep(0.03, 0.26, v.y), cap = floor((v.y + (fib - 0.5) * 0.18) * 5.0) / 5.0; H = gr * 0.42 + clamp(cap, 0.0, 0.7) * 0.42 + fib * 0.14 + g * 0.05;
+      C = mix(vec3(0.27, 0.20, 0.17), mix(vec3(0.62, 0.43, 0.31), vec3(0.57, 0.50, 0.43), v.z), gr * 0.6 + fib * 0.4) * (0.82 + 0.35 * clamp(cap, 0.0, 0.6)) * (0.92 + g * 0.16); R = 0.92;`,
+    // Tronco de palmera: anillos con la marca de las hojas viejas y fibras cruzadas
+    palmera: `
+      float y = uv.y * 7.0 + (fb(uv, 6.0, 3, 5.0) - 0.5) * 0.7, id = floor(y), f = fract(y), x = uv.x * 8.0 + mod(id, 2.0) * 0.5; float dx = abs(fract(x) - 0.5) * 2.0, lip = smoothstep(0.0, 0.12, f - 0.30 * dx * dx) * (1.0 - 0.55 * f);
+      float t1 = fa(uv + vec2(uv.y, 0.0), vec2(40.0, 10.0), 2, 3.0), t2 = fa(uv - vec2(uv.y, 0.0), vec2(40.0, 10.0), 2, 9.0), fib = max(t1, t2), g = fb(uv, 90.0, 2, 15.0);
+      H = lip * 0.6 + fib * 0.24 + g * 0.05; C = mix(vec3(0.30, 0.25, 0.20), vec3(0.62, 0.55, 0.45), lip * 0.62 + fib * 0.38) * (0.92 + g * 0.16); R = 0.93;`,
+    // Piel de cactus: costillas suaves, motas y ramilletes de espinas
+    cactus: `
+      float n = fb(uv, 7.0, 4, 3.0), g = fb(uv, 80.0, 2, 4.0); H = n * 0.35 + g * 0.08; C = mix(vec3(0.42, 0.45, 0.37), vec3(0.56, 0.57, 0.48), n) * (0.90 + g * 0.2); R = 0.72;
+      vec2 q = uv * 7.0; q.x += mod(floor(q.y), 2.0) * 0.5; vec2 id = mod(floor(q), 7.0), f = fract(q) - 0.5; f += (h2(id, 4096.0, 5.0) - 0.5) * 0.25; float d = length(f), a = atan(f.y, f.x); float sp = step(d, 0.30) * smoothstep(0.80, 0.95, cos(a * 7.0 + h1(id, 4096.0, 8.0) * 6.28)) * smoothstep(0.32, 0.10, d);
+      float ar = smoothstep(0.10, 0.06, d); C = mix(C, vec3(0.66, 0.58, 0.40), ar * 0.8); C = mix(C, vec3(0.98, 0.94, 0.80), clamp(sp * 1.4, 0.0, 1.0)); H += ar * 0.35 + sp * 0.2;`,
     // Copa: hojas apiladas
     hojas: `
       H = 0.08; C = vec3(0.18, 0.25, 0.14); R = 0.85;
@@ -84,6 +105,29 @@
     estuco: `
       float n = fb(uv, 6.0, 5, 3.0), g = fb(uv, 70.0, 3, 4.0), b = rg(uv, 10.0, 4, 5.0); H = n * 0.4 + g * 0.18 + b * 0.12; C = vec3(0.50, 0.495, 0.485) * (0.86 + n * 0.22 + g * 0.08); R = 0.92; float c = smoothstep(0.66, 0.70, fb(uv, 5.0, 4, 15.0)); H -= c * 0.18; C = mix(C, vec3(0.40, 0.37, 0.33), c * 0.7);`,
   };
+  // Ramitas pintadas sobre las copas: C = color (media 0,5), A = dónde hay hoja.
+  // u va del nacimiento a la punta; en la fronda, u se repite a lo largo del nervio y v va hacia afuera
+  const RAMAS = {
+    // Rama con hojas alternas, su nervio y sus venas
+    ramo: `
+      float st = smoothstep(0.013, 0.007, abs(uv.y - 0.5)) * step(0.02, uv.x) * step(uv.x, 0.75); A = st; C = mix(C, vec3(0.42, 0.34, 0.24), st);
+      for (int i = 0; i < 13; i++){ float k = float(i) / 12.0, r1 = h1(vec2(float(i), 1.0), 64.0, 3.0), r2 = h1(vec2(float(i), 2.0), 64.0, 3.0), sd = mod(float(i), 2.0) * 2.0 - 1.0; float an = i == 12 ? 0.0 : sd * (mix(1.25, 0.42, k) + (r1 - 0.5) * 0.3), L = mix(0.38, 0.29, k) * (0.92 + r2 * 0.14);
+        vec2 q = uv - vec2(0.05 + k * 0.63, 0.5); q = vec2(q.x * cos(an) + q.y * sin(an), q.y * cos(an) - q.x * sin(an)); float u = q.x / L; if (u <= 0.0 || u >= 1.0) continue;
+        float w = L * 0.31 * sin(3.1416 * pow(u, 0.72)) * (1.0 - 0.25 * u), d = w - abs(q.y); if (d <= 0.0) continue; float e = abs(q.y) / w, vn_ = abs(fract(u * 6.5 - e * 1.1) - 0.5) * 2.0;
+        vec3 lc = mix(vec3(0.38, 0.46, 0.28), vec3(0.62, 0.64, 0.40), r1 * 0.6 + k * 0.4) * (q.y * sd > 0.0 ? 1.12 : 0.90) * mix(0.62, 1.05, smoothstep(0.0, 0.45, u)) * (1.0 - 0.28 * smoothstep(0.72, 1.0, e)); lc *= 1.0 - 0.16 * smoothstep(0.72, 0.95, vn_) * (1.0 - e * 0.5); lc = mix(lc, vec3(0.74, 0.76, 0.52), smoothstep(0.13, 0.05, e) * 0.75);
+        float on = smoothstep(0.0, 0.005, d); C = mix(C, lc, on); A = max(A, on); }`,
+    // Ramita de pino: agujas en dos capas
+    aguja: `
+      float y = uv.y - 0.5, ay = abs(y), sd = y < 0.0 ? 11.0 : 29.0;
+      for (int i = 0; i < 2; i++){ float sl = i == 0 ? 0.75 : 1.15, s = uv.x - ay * sl; if (s < 0.0) continue; float n = s * (i == 0 ? 21.0 : 17.0), id = floor(n), f = abs(fract(n) - 0.5) * 2.0, r1 = h1(vec2(id, sd + float(i)), 256.0, 5.0); float W = 0.47 * (1.0 - s * 0.82) * (0.80 + r1 * 0.2), tp = ay / W; if (tp > 1.0) continue;
+        float on = smoothstep(0.0, 0.14, 0.86 - 0.66 * tp * tp - f); vec3 lc = mix(vec3(0.33, 0.42, 0.33), vec3(0.62, 0.66, 0.46), r1 * 0.45 + tp * 0.55) * (i == 0 ? 0.80 : 1.08) * (1.12 - 0.35 * f); C = mix(C, lc, on); A = max(A, on); }
+      float st = smoothstep(0.022, 0.012, ay) * step(uv.x, 0.9); C = mix(C, vec3(0.50, 0.38, 0.26), st); A = max(A, st);`,
+    // Fronda de palmera o helecho: foliolos inclinados hacia la punta
+    fronda: `
+      float n = uv.x * 8.0 - uv.y * 1.3, id = mod(floor(n), 8.0), f = abs(fract(n) - 0.5) * 2.0, r1 = h1(vec2(id, 1.0), 64.0, 5.0), tp = uv.y / (0.86 + r1 * 0.12);
+      float half_ = 0.94 * sqrt(max(0.0, 1.0 - tp * tp)), on = tp < 1.0 ? smoothstep(0.0, 0.10, half_ - f) : 0.0; vec3 lc = mix(vec3(0.38, 0.47, 0.30), vec3(0.60, 0.63, 0.42), r1 * 0.5 + tp * 0.5) * (fract(n) < 0.5 ? 1.12 : 0.88) * mix(0.72, 1.0, smoothstep(0.0, 0.3, uv.y)) * (0.94 + 0.12 * step(0.5, fract(f * 4.0)));
+      C = mix(C, mix(lc, vec3(0.76, 0.76, 0.52), smoothstep(0.16, 0.05, f) * 0.7), on); A = on; float st = smoothstep(0.075, 0.045, uv.y); C = mix(C, vec3(0.62, 0.60, 0.36), st); A = max(A, st);`,
+  };
   // Detalle de los personajes: una altura por canal (r piel · g tela · b cuero · a pelo)
   const FABRIC = `
     float sk = fb(uv, 48.0, 3, 1.0) * 0.5 + (1.0 - vo(uv * 60.0, vec2(60.0), 2.0).x) * 0.3;
@@ -93,7 +137,25 @@
     float ha = fb(vec2(uv.x * 4.0, uv.y * 0.5), 8.0, 5, 8.0) * 0.6 + rg(vec2(uv.x * 4.0, uv.y), 8.0, 4, 9.0) * 0.4;
     gl_FragColor = vec4(sk, cl, le, ha);`;
 
-  const fabric = { value: null };
+  // Pintura de personajes y objetos: cuánto se aclara u oscurece el color (media 0,5), un material por canal
+  const PINTAS = [
+    // r piel · g tela · b cuero · a pelo
+    `float sk = 0.5 + (fb(uv, 5.0, 4, 1.0) - 0.5) * 0.9 + (fb(uv, 26.0, 3, 2.0) - 0.5) * 0.7;
+    float cl = 0.5 + (fb(uv, 4.0, 4, 5.0) - 0.5) * 0.8 + (fa(uv, vec2(44.0, 4.0), 3, 6.0) - 0.5) * 0.7 + (fa(uv, vec2(4.0, 44.0), 3, 7.0) - 0.5) * 0.45;
+    float cr = abs(fb(uv, 7.0, 4, 8.0) * 2.0 - 1.0); float le = 0.30 + 0.24 * smoothstep(0.0, 0.14, cr) + (fb(uv, 5.0, 4, 9.0) - 0.5) * 0.9 + (fb(uv, 40.0, 2, 10.0) - 0.5) * 0.4;
+    vec2 w = uv; w.x += (fa(uv, vec2(3.0, 2.0), 3, 11.0) - 0.5) * 0.14; float lk = va(w, vec2(15.0, 2.0), 12.0), ha = 0.5 + (lk - 0.5) * 0.55 + (fa(w, vec2(36.0, 3.0), 4, 13.0) - 0.5) * 1.1;
+    gl_FragColor = clamp(vec4(sk, cl, le, ha), 0.0, 1.0);`,
+    // r piedra · g madera · b lana · a escamas
+    `float ck = abs(fb(uv, 4.0, 4, 21.0) * 2.0 - 1.0); float pi = 0.5 + (fb(uv, 5.0, 5, 22.0) - 0.5) * 1.1 + (fb(uv, 60.0, 2, 23.0) - 0.5) * 0.5 - 0.30 * (1.0 - smoothstep(0.0, 0.05, ck)) + 0.16 * smoothstep(0.66, 0.74, fb(uv, 38.0, 2, 24.0));
+    vec2 w = uv; w.x += (fa(uv, vec2(3.0, 1.0), 3, 25.0) - 0.5) * 0.16; vec3 kn = vo(uv * vec2(4.0, 2.0), vec2(4.0, 2.0), 26.0); float kd = smoothstep(0.34, 0.0, kn.x) * step(0.72, kn.z); w.x += kd * 0.05;
+    float ri = va(w, vec2(16.0, 1.0), 27.0), ma = 0.5 + (abs(fract(ri * 3.0) - 0.5) * 2.0 - 0.5) * 0.34 + (fa(w, vec2(46.0, 3.0), 3, 28.0) - 0.5) * 0.9 - kd * 0.34;
+    vec3 cu = vo((uv + (vec2(fb(uv, 6.0, 2, 29.0), fb(uv, 6.0, 2, 30.0)) - 0.5) * 0.06) * 13.0, vec2(13.0), 31.0); float la = 0.24 + 0.46 * smoothstep(0.62, 0.05, cu.x) + 0.12 * sin(cu.x * 26.0 + cu.z * 6.0) * smoothstep(0.6, 0.2, cu.x) + cu.z * 0.10;
+    float es = 0.3; vec2 q = uv * vec2(14.0, 18.0); for (int i = 1; i >= 0; i--){ float ro = floor(q.y) + float(i); vec2 p = vec2(q.x + mod(ro, 2.0) * 0.5, q.y - ro); float ix = floor(p.x), d = length(vec2((fract(p.x) - 0.5) * 1.15, p.y * 0.62)); float t = h1(vec2(mod(ix, 14.0), mod(ro, 18.0)), 4096.0, 33.0);
+      if (d < 0.62 && p.y > -1.0) es = (0.44 + t * 0.20) * (1.0 - 0.55 * smoothstep(0.46, 0.62, d)) * (0.78 + 0.5 * smoothstep(-0.2, 0.9, p.y)); }
+    gl_FragColor = clamp(vec4(pi, ma, la, es), 0.0, 1.0);`,
+  ];
+
+  const fabric = { value: null }, paint = [{ value: null }, { value: null }];
   let sets = null;
   function build(renderer, size = 1024) {
     if (sets) return sets;
@@ -134,14 +196,21 @@
       );
       out[name] = { color: col.texture, relief: nrm.texture };
     }
+    for (const [name, code] of Object.entries(RAMAS)) {
+      const col = rt(512);
+      run(`varying vec2 vUv; ${NOISE} void main(){ vec2 uv = vUv; float A = 0.0; vec3 C = vec3(0.46, 0.51, 0.34); ${code} gl_FragColor = vec4(clamp(C, 0.0, 1.0), clamp(A, 0.0, 1.0)); }`, {}, col);
+      out[name] = { color: col.texture };
+    }
     // La de telas se copia a memoria: la usan también los retratos y la vista previa, que se dibujan en otro lienzo
-    const F = 512, fab = rt(F, false), data = new Uint8Array(F * F * 4);
-    run(`varying vec2 vUv; ${NOISE} void main(){ vec2 uv = vUv; ${FABRIC} }`, {}, fab);
-    renderer.readRenderTargetPixels(fab, 0, 0, F, F, data);
-    fab.dispose();
-    const ft = new THREE.DataTexture(data, F, F);
-    Object.assign(ft, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
-    fabric.value = ft;
+    [[FABRIC, fabric], [PINTAS[0], paint[0]], [PINTAS[1], paint[1]]].forEach(([code, to]) => {
+      const F = 512, fab = rt(F, false), data = new Uint8Array(F * F * 4);
+      run(`varying vec2 vUv; ${NOISE} void main(){ vec2 uv = vUv; ${code} }`, {}, fab);
+      renderer.readRenderTargetPixels(fab, 0, 0, F, F, data);
+      fab.dispose();
+      const ft = new THREE.DataTexture(data, F, F);
+      Object.assign(ft, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
+      to.value = ft;
+    });
     renderer.setRenderTarget(prev);
     sets = out;
     return out;
@@ -480,12 +549,13 @@
     Object.assign(m.uniforms, shared);
     m.vertexShader = m.vertexShader.replace('varying float vTip;', 'varying float vTip; varying vec3 vGW; varying float vHue;').replace('vTip = tip;', 'vTip = tip; vGW = wp; vHue = fract(offset.x * 17.3) * 0.6 + 0.4 * (0.5 + 0.5 * sin(wxz.x * 0.45 + wxz.y * 0.3) );');
     m.fragmentShader = `
-      uniform vec3 light, sunColor, uSunDir; uniform sampler2D tShadow; uniform mat4 uSM; uniform float uShade, uNight; varying vec3 vCol, vGW; varying float vTip, vHue;
+      uniform vec3 light, sunColor, uSunDir; uniform sampler2D tShadow; uniform mat4 uSM; uniform float uShade, uNight; varying vec3 vCol, vGW; varying float vTip, vHue, vLado;
       #include <fog_pars_fragment>
       float unpk(vec4 v){ return dot(v, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0) * (255.0 / 256.0)); }
       void main(){ float sh = 1.0; if (uShade > 0.5){ vec4 c = uSM * vec4(vGW, 1.0); if (all(greaterThan(c.xyz, vec3(0.0))) && all(lessThan(c.xyz, vec3(1.0)))){ vec2 e = 1.4 / vec2(textureSize(tShadow, 0)); float z = c.z - 0.0016; sh = 0.25 * (step(z, unpk(texture2D(tShadow, c.xy + e * vec2(1, 0.3)))) + step(z, unpk(texture2D(tShadow, c.xy + e * vec2(-0.3, 1)))) + step(z, unpk(texture2D(tShadow, c.xy + e * vec2(-1, -0.3)))) + step(z, unpk(texture2D(tShadow, c.xy + e * vec2(0.3, -1))))); } }
         vec3 b = vCol * mix(vec3(0.86, 0.95, 0.72), vec3(1.16, 1.06, 0.78), vHue); vec3 v = normalize(cameraPosition - vGW); float back = pow(max(dot(-v, uSunDir), 0.0), 2.5);
         vec3 c = b * light * mix(0.50, 1.18, vTip) * mix(0.86, 1.40, sh); c += b * sunColor * vec3(1.1, 1.2, 0.5) * vTip * sh * (back * 1.1 + 0.10); c += sunColor * 0.05 * pow(vTip, 4.0) * sh;
+        float e = abs(vLado); c *= mix(1.26, 0.88, smoothstep(0.0, 0.40, e)) * (0.94 + 0.12 * step(0.5, fract(e * 2.5))); // nervio y vetas de la brizna
         gl_FragColor = vec4(c, 1.0);
         #include <fog_fragment>
       }`;
@@ -544,7 +614,10 @@
   }
 
   const FAB_GLSL = `
-    uniform sampler2D tF; float fh(vec2 uv, vec4 k){ return dot(texture2D(tF, uv), k); }
+    uniform sampler2D tF, tP;
+    // Una sola lectura, en el plano que más mira a la superficie
+    float pinta(vec3 q, vec3 w, vec4 k){ vec3 px = dFdx(q), py = dFdy(q); return dot(w.x > w.y && w.x > w.z ? textureGrad(tP, q.zy, px.zy, py.zy) : w.y > w.z ? textureGrad(tP, q.xz, px.xz, py.xz) : textureGrad(tP, q.xy, px.xy, py.xy), k); }
+    float fh(vec2 uv, vec4 k){ return dot(texture2D(tF, uv), k); }
     // Pendiente del relieve de la tela en cada eje; h = altura
     vec3 fgrad(vec3 p, vec3 w, vec4 k, float s, out float h){ vec3 g = vec3(0.0); h = 0.0; vec2 e = vec2(1.0 / 512.0, 0.0); vec3 q = p * s; vec2 u; float c, a, b;
       #if PBR_LEVEL > 1
@@ -562,6 +635,8 @@
   const FAB_COLOR = (scale) => `
     float fhgt; vec3 fg = fgrad(vBP, bw, K, ${scale.toFixed(2)}, fhgt); vec3 fp = fwidth(vBP); float fade = clamp(1.35 - max(fp.x, max(fp.y, fp.z)) * ${(scale * 42).toFixed(1)}, 0.0, 1.0); fhgt = mix(0.5, fhgt, min(1.0, dot(K, vec4(1.0))));
     float bmp = dot(K, vec4(0.0003, 0.0020, 0.0014, 0.0035)) * fade; float cav = mix(1.0, 0.62 + fhgt * 0.62, dot(K, vec4(0.25, 0.75, 0.9, 1.0)) * fade); diffuseColor.rgb *= cav;`;
+  // Lo mismo para lo que no lleva tela: piedra, madera, lana y escamas (lámina 2)
+  const PAINT2 = { piedra: [1, 0, 0, 0, 0.75, 1], madera: [0, 1, 0, 0, 0.85, 1], lana: [0, 0, 1, 0, 1.1, 1], escama: [0, 0, 0, 1, 1.0, 0.9], hueso: [1, 0, 0, 0, 1.2, 0.45], cuerno: [0, 1, 0, 0, 1.4, 0.7], arena: [1, 0, 0, 0, 0.9, 0.5], gelpiel: [1, 0, 0, 0, 0.8, 0.35] };
   const FAB_ROUGH = 'float roughnessFactor = dot(K, vec4(0.52, 0.92, 0.50, 0.46)) + eye * 0.10 + metal * 0.34 + (0.5 - fhgt) * dot(K, vec4(0.1, 0.0, 0.35, 0.25)); roughnessFactor = clamp(roughnessFactor, 0.08, 1.0);';
   const FAB_LIGHT = `{ vec3 vd = normalize(vViewPosition); vec3 sd = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz); float nv = 1.0 - max(dot(normal, vd), 0.0); float nl = dot(normal, sd);
     // Piel: la luz se cuela por dentro y enrojece la sombra · Tela: pelusa · Pelo: contraluz
@@ -596,7 +671,7 @@
     const m = shiny(new THREE.MeshPhysicalMaterial({ vertexColors: !tex, map: src.map || null, flatShading: !soft, color: src.color, roughness: 1, metalness: 0, envMapIntensity: 0.55, clearcoat: 0.01, clearcoatRoughness: 0.16 }), reflect);
     m.userData = { ...src.userData };
     return craft(m, `heroe${tex}${size.toFixed(2)}`, (sh) => {
-      Object.assign(sh.uniforms, shared, { tF: fabric });
+      Object.assign(sh.uniforms, shared, { tF: fabric, tP: paint[0] });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vBP; varying vec3 vBN; varying vec4 vKA; varying vec2 vKE; ${tex ? '' : 'attribute vec4 kA; attribute vec2 kE;'}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvBP = position; vBN = normal; ${tex ? 'vKA = vec4(0.0); vKE = vec2(0.0);' : 'vKA = kA; vKE = kE;'}`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>\nvarying vec3 vBP; varying vec3 vBN; varying vec4 vKA; varying vec2 vKE; uniform vec3 uSunDir, uSunCol;\n${FAB_GLSL}`)
@@ -606,6 +681,7 @@
           ${tex ? '{ vec3 c = diffuseColor.rgb; float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)); float brown = step(c.b, c.g) * step(c.g, c.r) * smoothstep(0.10, 0.22, (mx - mn) / max(mx, 0.01)); eye = smoothstep(0.12, 0.07, mx); K = vec4(0.0, 1.0 - brown, 0.0, brown) * (1.0 - eye); }' : ''}
           vec3 bw = pow(abs(normalize(vBN)), vec3(4.0)); bw /= bw.x + bw.y + bw.z;
           ${FAB_COLOR(2.6 * 1.49 / size)}
+          diffuseColor.rgb *= mix(1.0, 0.62 + 0.76 * pinta(vBP * ${(1.25 * 1.49 / size).toFixed(3)}, bw, K), dot(K, vec4(0.40, 0.75, 1.0, 1.0)));
           float hy = vBP.y / ${size.toFixed(3)};
           // Polvo del camino en las botas
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.41, 0.28), K.b * smoothstep(0.075, 0.0, hy - fhgt * 0.03) * 0.5); diffuseColor.rgb *= mix(1.0, mix(0.80, 1.16, smoothstep(0.66, 0.97, hy + (fhgt - 0.5) * 0.13)), K.a * ${tex ? '0.0' : '1.0'});`)
@@ -636,18 +712,22 @@
     }
     const m = new THREE.MeshStandardMaterial(o);
     m.userData.kind = k;
+    const p2 = PAINT2[k], hard = p2 && !K.slice(0, 4).some((v) => v > 0.3), KP = p2 ? `vec4(${p2.slice(0, 4).map((v) => v.toFixed(1)).join()})` : 'K';
+    // Las piezas sin tela sacan también el relieve de su lámina
+    const relief = hard ? `float fhgt; vec3 fg = fgrad(vBP, bw, ${KP}, ${p2[4].toFixed(2)}, fhgt); vec3 fp = fwidth(vBP); float bmp = ${(0.004 * p2[5]).toFixed(4)} * clamp(1.35 - max(fp.x, max(fp.y, fp.z)) * ${(p2[4] * 30).toFixed(1)}, 0.0, 1.0);` : FAB_COLOR(1.5);
+    const amount = p2 ? p2[5].toFixed(2) : 'dot(K, vec4(0.45, 0.85, 1.0, 1.0))';
     return craft(m, `pieza${k}`, (sh) => {
-      Object.assign(sh.uniforms, shared, { tF: fabric });
+      Object.assign(sh.uniforms, shared, { tF: hard ? paint[1] : fabric, tP: paint[p2 ? 1 : 0] });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBP; varying vec3 vBN;\n#ifdef TELA\nattribute vec3 rest;\n#endif').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBP = position; vBN = normal;\n#ifdef TELA\nvBP = rest; vBN = vec3(0.0, 0.0, 1.0);\n#endif');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>\nvarying vec3 vBP; varying vec3 vBN; uniform vec3 uSunDir, uSunCol;\n${FAB_GLSL}`)
         .replace('#include <normal_pars_fragment>', `#include <normal_pars_fragment>\n${BUMP}`)
-        .replace('#include <color_fragment>', `#include <color_fragment>\nconst vec4 K = vec4(${K.slice(0, 4).map((v) => v.toFixed(2)).join()}); const float eye = ${K[4].toFixed(2)}, metal = ${K[5].toFixed(2)}; vec3 bw = pow(abs(normalize(vBN)), vec3(4.0)); bw /= bw.x + bw.y + bw.z;\n${FAB_COLOR(1.5)}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>\nconst vec4 K = vec4(${K.slice(0, 4).map((v) => v.toFixed(2)).join()}); const float eye = ${K[4].toFixed(2)}, metal = ${K[5].toFixed(2)}; vec3 bw = pow(abs(normalize(vBN)), vec3(4.0)); bw /= bw.x + bw.y + bw.z;\n${relief}\ndiffuseColor.rgb *= mix(1.0, 0.55 + 0.90 * pinta(vBP * ${(p2 ? p2[4] : 0.9).toFixed(2)}, bw, ${KP}), clamp(${amount}, 0.0, 1.0));`)
         .replace('#include <roughnessmap_fragment>', ROUGH[k] ? `${FAB_ROUGH}\nroughnessFactor = max(roughnessFactor, ${ROUGH[k].toFixed(2)});` : FAB_ROUGH)
         .replace('#include <emissivemap_fragment>', k === 'luz' ? 'totalEmissiveRadiance *= vColor.rgb;' : '#include <emissivemap_fragment>')
         .replace('#include <normal_fragment_maps>', `
           #if PBR_LEVEL > 0
-            normal = bumpN(normal, fg * 1.5 * bmp * 1.6, vBP);
+            normal = bumpN(normal, fg * ${(hard ? p2[4] : 1.5).toFixed(2)} * bmp * 1.6, vBP);
           #endif`)
         .replace('#include <aomap_fragment>', FAB_LIGHT + (k === 'piel' || k === 'tela' ? '' : SSS(k)));
     });
@@ -699,5 +779,5 @@
     });
   }
 
-  V.Pbr = { build, craft, setLevel, surface, deco, part, terrain, dressTerrain, denseGround, climate, grass, hero, dress, setEnv, shiny, softShadows, shared, REVEAL, WORLD_VS, TRI, get sets() { return sets; }, get level() { return level; } };
+  V.Pbr = { build, craft, setLevel, surface, deco, part, terrain, dressTerrain, denseGround, climate, grass, hero, dress, setEnv, shiny, softShadows, shared, paint, REVEAL, WORLD_VS, TRI, get sets() { return sets; }, get level() { return level; } };
 })();

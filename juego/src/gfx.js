@@ -666,6 +666,7 @@
     const blades = 5;
     const pos = [];
     const tip = [];
+    const lado = []; // -1 y 1 en los bordes de la brizna, 0 en la punta
     const idx = [];
     const r = rng(77);
     for (let b = 0; b < blades; b++) {
@@ -689,9 +690,11 @@
         if (ww > 0) {
           pos.push(lx - cx * ww, t * h, lz - cz * ww, lx + cx * ww, t * h, lz + cz * ww);
           tip.push(t, t);
+          lado.push(-1, 1);
         } else {
           pos.push(lx, t * h, lz);
           tip.push(t);
+          lado.push(0);
         }
       });
       idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4);
@@ -699,6 +702,7 @@
     const geo = new THREE.InstancedBufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1));
+    geo.setAttribute('lado', new THREE.Float32BufferAttribute(lado, 1));
     geo.setIndex(idx);
     const off = new Float32Array(maxCount * 4);
     const rr = rng(78);
@@ -728,7 +732,7 @@
         },
       ]),
       vertexShader: `
-        attribute float tip; attribute vec4 offset;
+        attribute float tip; attribute float lado; attribute vec4 offset; varying float vLado;
         uniform sampler2D uColor; uniform vec2 uCenter; uniform vec2 uPlayer; uniform float uRadius; uniform float time;
         varying vec3 vCol; varying float vTip;
         ${GROUND_GLSL}
@@ -753,7 +757,7 @@
           vec3 wp = vec3(wxz.x + p.x, groundH(wxz) - 0.04 + p.y, wxz.y + p.z);
           vec2 cuv = (gCoord(wxz) + 0.5) / G_TEX;
           vCol = texture2D(uColor, cuv).rgb;
-          vTip = tip;
+          vTip = tip; vLado = lado;
           vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
           gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>

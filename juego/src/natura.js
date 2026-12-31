@@ -23,12 +23,13 @@
   }
 
   // Acumulador de triángulos
-  const Mesh = () => ({ p: [], n: [], c: [], i: [], x: [] });
+  const Mesh = () => ({ p: [], n: [], c: [], i: [], x: [], u: [] });
   function finish(m, normals = false) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(m.p, 3));
     if (m.c.length) g.setAttribute('color', new THREE.Float32BufferAttribute(m.c, 3));
     if (m.x.length) g.setAttribute('aux', new THREE.Float32BufferAttribute(m.x, 2));
+    if (m.u.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(m.u, 2));
     g.setIndex(m.i);
     if (normals) g.setAttribute('normal', new THREE.Float32BufferAttribute(m.n, 3));
     else g.computeVertexNormals();
@@ -98,7 +99,7 @@
     const low = Math.min(...puffs.map((p) => p.c.y - p.r));
     const crown = v3(0, (top + low) / 2, 0);
 
-    // Hojas: rombos doblados sobre cada racimo, con la normal del racimo (luz suave, sin parpadeos).
+    // Hojas: ramitas pintadas (textura «ramo») dobladas sobre cada racimo, con la normal del racimo (luz suave, sin parpadeos).
     // aux = [altura en la copa (0..1), azar de la hoja]
     const leaves = (per, size, det) => {
       const m = Mesh();
@@ -120,16 +121,17 @@
           nn.copy(n).multiplyScalar(0.65).add(e.subVectors(p, crown).normalize().multiplyScalar(0.55)).normalize();
           const h = (p.y - low) / (top - low), k = q(), bi = m.p.length / 3;
           e.crossVectors(b, t);
-          const put = (u, w, d) => {
+          const put = (u, w, d, tu, tv) => {
+            m.u.push(tu, k > 0.5 ? tv : 1 - tv);
             m.p.push(p.x + (t.x * u + b.x * w + e.x * d) * s, p.y + (t.y * u + b.y * w + e.y * d) * s, p.z + (t.z * u + b.z * w + e.z * d) * s);
             m.n.push(nn.x, nn.y, nn.z);
             m.x.push(h, k);
           };
-          put(-0.5, 0, 0);
-          put(0, 0.36, 0.14);
-          put(0, -0.36, 0.14);
-          put(0.72, 0, -0.1);
-          m.i.push(bi, bi + 1, bi + 2, bi + 1, bi + 3, bi + 2);
+          put(-0.5, 0.5, 0.02, 0, 1);
+          put(-0.5, -0.5, 0.02, 0, 0);
+          put(0.5, 0.5, 0.1, 1, 1);
+          put(0.5, -0.5, 0.1, 1, 0);
+          m.i.push(bi, bi + 1, bi + 2, bi + 2, bi + 1, bi + 3);
         }
         // Relleno oscuro para que no se vea a través
         const ico = new THREE.IcosahedronGeometry(pf.r * 0.84, det), ip = ico.attributes.position, bi = m.p.length / 3;
@@ -140,12 +142,13 @@
           nn.copy(n).add(e.subVectors(p, crown).normalize()).normalize();
           m.n.push(nn.x, nn.y, nn.z);
           m.x.push((p.y - low) / (top - low), -1);
+          m.u.push(0, 0);
           m.i.push(bi + i);
         }
       }
       return finish(m, true);
     };
-    return { wood: finish(wood), near: leaves(small ? 190 : 330, small ? 0.27 : 0.24, 1), mid: leaves(small ? 60 : 75, small ? 0.48 : 0.50, 1), far: leaves(small ? 14 : 24, 0.85, small ? 0 : 1), shade: leaves(0, 1, small ? 0 : 1) };
+    return { wood: finish(wood), near: leaves(small ? 130 : 230, small ? 0.56 : 0.50, 1), mid: leaves(small ? 52 : 70, small ? 0.80 : 0.82, 1), far: leaves(small ? 16 : 24, 1.15, small ? 0 : 1), shade: leaves(0, 1, small ? 0 : 1) };
   }
 
   // Pino: pisos de ramas caídas. aux = [altura, azar]; el azar negativo marca el relleno interior
@@ -158,17 +161,18 @@
         const u = k / (tiers - 1), y = 0.95 + u * (H - 1.25), R = (1.62 * Math.pow(1 - u, 0.82) + 0.12) * (0.94 + q() * 0.12), n = Math.max(5, Math.round(blades * (1 - u * 0.55))), drop = 0.42 + 0.2 * (1 - u);
         for (let i = 0; i < n; i++) {
           const a = ((i + (k % 2) * 0.5) / n) * 6.283 + (q() - 0.5) * 0.25, L = R * (0.86 + q() * 0.26), w = (R * 4.1) / n, c = Math.cos(a), d = Math.sin(a), b = m.p.length / 3, z = q();
-          const put = (rr, yy, ww, ny, h) => { m.p.push(c * rr - d * ww, y + yy, d * rr + c * ww); m.n.push(c * (1 - ny * 0.4) - d * ww * 0.8, ny, d * (1 - ny * 0.4) + c * ww * 0.8); m.x.push(h, z); };
-          put(0.02, 0.34, 0, 0.9, 0.35 + u * 0.5);
-          put(L * 0.62, -0.02, w * 0.5, 0.75, 0.5 + u * 0.5);
-          put(L * 0.62, -0.02, -w * 0.5, 0.75, 0.5 + u * 0.5);
-          put(L, -drop * L * 0.62, 0, 0.55, 0.75 + u * 0.25);
-          m.i.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+          const put = (rr, yy, ww, ny, h, tu, tv) => { m.u.push(tu, tv); m.p.push(c * rr - d * ww, y + yy, d * rr + c * ww); m.n.push(c * (1 - ny * 0.4) - d * ww * 0.8, ny, d * (1 - ny * 0.4) + c * ww * 0.8); m.x.push(h, z); };
+          for (const [e, g] of [[0.62, 1], [-0.62, 0]]) {
+            put(0.02, 0.34, w * e * 0.8, 0.9, 0.35 + u * 0.5, 0, g);
+            put(L * 0.62, -0.02, w * e, 0.75, 0.5 + u * 0.5, 0.58, g);
+            put(L * 1.06, -drop * L * 0.62, w * e, 0.55, 0.75 + u * 0.25, 1, g);
+          }
+          m.i.push(b, b + 1, b + 3, b + 1, b + 4, b + 3, b + 1, b + 2, b + 4, b + 2, b + 5, b + 4);
         }
       }
       if (core) {
         const b = m.p.length / 3, seg = 7;
-        for (let i = 0; i <= seg; i++) { const a = (i / seg) * 6.283; m.p.push(Math.cos(a) * 1.05, 0.82, Math.sin(a) * 1.05, 0, H - 0.25, 0); m.n.push(Math.cos(a), 0.3, Math.sin(a), Math.cos(a), 0.3, Math.sin(a)); m.x.push(0.1, -1, 0.6, -1); }
+        for (let i = 0; i <= seg; i++) { const a = (i / seg) * 6.283; m.p.push(Math.cos(a) * 1.05, 0.82, Math.sin(a) * 1.05, 0, H - 0.25, 0); m.n.push(Math.cos(a), 0.3, Math.sin(a), Math.cos(a), 0.3, Math.sin(a)); m.x.push(0.1, -1, 0.6, -1); m.u.push(0, 0, 0, 0); }
         for (let i = 0; i < seg; i++) m.i.push(b + i * 2, b + i * 2 + 1, b + i * 2 + 2);
       }
       return finish(m, true);
@@ -200,12 +204,16 @@
       for (let f = 0; f < fr; f++) {
         const a = (f / fr) * 6.283 + (f % 2) * 0.2, L = 1.75 + (f % 3) * 0.2, up = f % 2 ? 0.55 : 0.95, c = Math.cos(a), d = Math.sin(a), p = (u) => v3(top.x + c * L * u, top.y + up * u * 1.5 - 1.75 * u * u, top.z + d * L * u);
         for (let k = 0; k < seg; k++) {
-          const u = 0.06 + (k / seg) * 0.94, o = p(u), e = p(Math.min(1, u + 1 / seg)), w = 0.52 * Math.sin(Math.pow(u, 0.6) * 2.9) + 0.03;
+          const ends = [k, k + 1].map((j) => 0.06 + (j / seg) * 0.94);
           for (const s of [-1, 1]) {
             const b = m.p.length / 3;
-            m.p.push(o.x, o.y, o.z, e.x, e.y, e.z, o.x - d * s * w + c * w * 0.55, o.y - w * 0.45, o.z + c * s * w + d * w * 0.55);
-            for (let j = 0; j < 3; j++) { m.n.push(c * 0.4 * u, 0.9, d * 0.4 * u); m.x.push(j === 2 ? 1 : 0.35 + u * 0.4, 0.2 + (f % 4) * 0.15); }
-            m.i.push(b, b + 1, b + 2);
+            for (const u of ends) {
+              const o = p(u), w = 0.60 * Math.sin(Math.pow(u, 0.6) * 2.9) + 0.06;
+              m.p.push(o.x, o.y, o.z, o.x - d * s * w + c * w * 0.35, o.y - w * 0.45, o.z + c * s * w + d * w * 0.35);
+              m.u.push(u * 2.75, 0, u * 2.75, 1);
+              for (let j = 0; j < 2; j++) { m.n.push(c * 0.4 * u, 0.9, d * 0.4 * u); m.x.push(j ? 1 : 0.35 + u * 0.4, 0.2 + (f % 4) * 0.15); }
+            }
+            m.i.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
           }
         }
       }
@@ -239,7 +247,7 @@
   }
 
   // Material de hojas: viento, luz que las atraviesa y color que cambia de la base a la punta
-  function leafMaterial({ dark, light, warm, sway = 1, reveal = true, snow = 0 }) {
+  function leafMaterial({ dark, light, warm, sway = 1, reveal = true, snow = 0, tex = 'ramo' }) {
     const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     const wind = `
       { float ph = dot(instanceMatrix[3].xz, vec2(0.31, 0.47)); vec3 wq = (instanceMatrix * vec4(transformed, 1.0)).xyz; float sc = length(instanceMatrix[0].xyz);
@@ -249,18 +257,22 @@
         transformed += normal * sin(uTime * 5.0 + aux.y * 40.0 + wq.x) * 0.018 * step(0.0, aux.y);
         #endif
       }`;
-    return V.Pbr.craft(m, `hoja${sway}${reveal}${snow}`, (sh) => {
-      Object.assign(sh.uniforms, V.Pbr.shared, { uA: { value: new THREE.Color(dark) }, uB: { value: new THREE.Color(light) }, uW: { value: new THREE.Color(warm) } });
+    return V.Pbr.craft(m, `hoja${sway}${reveal}${snow}${tex}`, (sh) => {
+      Object.assign(sh.uniforms, V.Pbr.shared, { uA: { value: new THREE.Color(dark) }, uB: { value: new THREE.Color(light) }, uW: { value: new THREE.Color(warm) }, tS: { value: V.Pbr.sets[tex].color }, tC: { value: V.Pbr.sets.hojas.color } });
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 aux; varying vec2 vAux; varying vec3 vWP; varying vec3 vWN; varying float vTr; uniform float uTime;')
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvAux = aux; vTr = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9, 78.2))) * 437.5);\n${wind}\n${V.Pbr.WORLD_VS}`);
+        .replace('#include <common>', '#include <common>\nattribute vec2 aux; varying vec2 vAux; varying vec3 vWP; varying vec3 vWN; varying float vTr; varying vec2 vHoja; varying vec3 vLP; uniform float uTime;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvAux = aux; vHoja = uv; vLP = position * length(instanceMatrix[0].xyz) * 0.42; vTr = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9, 78.2))) * 437.5);\n${wind}\n${V.Pbr.WORLD_VS}`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vAux; varying vec3 vWP; varying vec3 vWN; varying float vTr; uniform vec3 uA, uB, uW, uSunDir, uSunCol, uFocus;')
+        .replace('#include <common>', '#include <common>\nvarying vec2 vAux; varying vec3 vWP; varying vec3 vWN; varying float vTr; varying vec2 vHoja; varying vec3 vLP; uniform sampler2D tS, tC; uniform vec3 uA, uB, uW, uSunDir, uSunCol, uFocus;')
         .replace(
           '#include <color_fragment>',
-          `${reveal ? V.Pbr.REVEAL : ''}
-          float core = step(vAux.y, -0.5); vec3 lc = mix(uA, uB, clamp(vAux.x * 1.05 - 0.05 + (vAux.y - 0.5) * 0.35 * (1.0 - core), 0.0, 1.0)); lc = mix(lc, uW, (0.10 + vTr * 0.35) * smoothstep(0.55, 1.0, vAux.y)); lc *= 0.92 + vTr * 0.2;
-          diffuseColor.rgb = mix(lc, uA * 0.8, core);
+          `float core = step(vAux.y, -0.5);
+          // De lejos la textura se promedia y las hojas se perderían: se baja el corte para que la copa no adelgace
+          vec4 hj = texture2D(tS, vHoja, -0.8); vec2 hx = dFdx(vHoja) * 512.0, hy = dFdy(vHoja) * 512.0; float hl = 0.5 * log2(max(max(dot(hx, hx), dot(hy, hy)), 1.0));
+          if (core < 0.5 && hj.a < mix(0.5, 0.33, clamp(hl * 0.25, 0.0, 1.0))) discard;
+          ${reveal ? V.Pbr.REVEAL : ''}
+          vec3 an = abs(vWN), lx = dFdx(vLP), ly = dFdy(vLP); vec4 hc = an.y > an.x && an.y > an.z ? textureGrad(tC, vLP.xz, lx.xz, ly.xz) : an.x > an.z ? textureGrad(tC, vLP.zy, lx.zy, ly.zy) : textureGrad(tC, vLP.xy, lx.xy, ly.xy); vec3 lc = mix(uA, uB, clamp(vAux.x * 1.05 - 0.05 + (vAux.y - 0.5) * 0.35 * (1.0 - core), 0.0, 1.0)); lc = mix(lc, uW, (0.10 + vTr * 0.35) * smoothstep(0.55, 1.0, vAux.y)); lc *= 0.92 + vTr * 0.2;
+          lc *= 0.86 + 0.30 * vAux.y; diffuseColor.rgb = mix(lc * hj.rgb * 2.05, uA * hc.rgb * 2.2, core);
           ${snow ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.94, 0.99), smoothstep(0.42, 0.72, vWN.y * 0.6 + vAux.x * 0.35 + (vAux.y - 0.5) * 0.3) * (1.0 - core));' : ''}`
         )
         // La normal es la del racimo: no se voltea en la cara de atrás
@@ -295,14 +307,18 @@
     for (let f = 0; f < fr; f++) {
       const a = (f / fr) * 6.283 + r() * 0.4, len = 0.62 + r() * 0.3, up = 0.5 + r() * 0.35, ca = Math.cos(a), sa = Math.sin(a);
       const at = (u) => v3(ca * len * u, up * (1.5 * u - 1.25 * u * u) + 0.02, sa * len * u);
-      const n = 9;
+      const n = 5;
       for (let k = 0; k < n; k++) {
-        const u = 0.12 + (k / n) * 0.88, p = at(u), q = at(Math.min(1, u + 0.1)), w = 0.19 * Math.sin(Math.pow(u, 0.75) * 3.0) + 0.02;
+        const ends = [k, k + 1].map((j) => 0.08 + (j / n) * 0.92);
         for (const s of [-1, 1]) {
           const bi = m.p.length / 3, tx = -sa * s, tz = ca * s;
-          m.p.push(p.x, p.y, p.z, q.x, q.y, q.z, p.x + tx * w + ca * w * 0.45, p.y - w * 0.28, p.z + tz * w + sa * w * 0.45);
-          for (let j = 0; j < 3; j++) { m.n.push(ca * 0.35 * u, 0.93, sa * 0.35 * u); m.x.push(j === 2 ? 0.35 + u * 0.65 : u * 0.75, 0.3 + (f % 3) * 0.12); }
-          m.i.push(bi, bi + 1, bi + 2);
+          for (const u of ends) {
+            const p = at(u), w = 0.21 * Math.sin(Math.pow(u, 0.75) * 3.0) + 0.02;
+            m.p.push(p.x, p.y, p.z, p.x + tx * w + ca * w * 0.25, p.y - w * 0.28, p.z + tz * w + sa * w * 0.25);
+            m.u.push(u * 1.75, 0, u * 1.75, 1);
+            for (let j = 0; j < 2; j++) { m.n.push(ca * 0.35 * u, 0.93, sa * 0.35 * u); m.x.push(j ? 0.35 + u * 0.65 : u * 0.75, 0.3 + (f % 3) * 0.12); }
+          }
+          m.i.push(bi, bi + 2, bi + 1, bi + 1, bi + 2, bi + 3);
         }
       }
     }
@@ -466,14 +482,14 @@
       return f;
     };
     const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), leafSh = leafShadow();
-    const bark = (color, reveal, top = 'musgo', topColor = 0x6b8c3e) => P.surface({ set: 'corteza', scale: 0.42, bump: 0.9, color, top, topColor, topFrom: top === 'nieve' ? 0.30 : 0.40, reveal });
-    const barkG = bark(0xcabca8, true), barkP = bark(0xb8a48e, true), barkS = bark(0xa8988a, true, 'nieve', 0xe8f0fa), barkD = bark(0x9a9088, false), barkPalm = bark(0xe0c8a0, false);
+    const bark = (color, reveal, set = 'corteza', top = 'musgo', topColor = 0x6b8c3e) => P.surface({ set, scale: 0.42, bump: 0.9, color, top, topColor, topFrom: top === 'nieve' ? 0.30 : 0.40, reveal });
+    const barkG = bark(0xcabca8, true), barkR = bark(0xb8a48e, true), barkP = bark(0xc0a48e, true, 'pino'), barkS = bark(0xa8988a, true, 'pino', 'nieve', 0xe8f0fa), barkD = bark(0x9a9088, false), barkPalm = bark(0xe0c8a0, false, 'palmera');
     const L = {
       coloso: leafMaterial({ dark: 0x3f7030, light: 0x9acb48, warm: 0xe0cc58 }),
       roble: leafMaterial({ dark: 0x4a7a30, light: 0xa4cc50, warm: 0xe8c850, sway: 1.6 }),
-      pino: leafMaterial({ dark: 0x23502e, light: 0x5e9a4a, warm: 0x8ab858 }),
-      nevado: leafMaterial({ dark: 0x2c5648, light: 0x7aa890, warm: 0xc8dce0, snow: 1 }),
-      palma: leafMaterial({ dark: 0x3a7a30, light: 0x8cc848, warm: 0xc8d060, reveal: false }),
+      pino: leafMaterial({ dark: 0x23502e, light: 0x5e9a4a, warm: 0x8ab858, tex: 'aguja' }),
+      nevado: leafMaterial({ dark: 0x2c5648, light: 0x7aa890, warm: 0xc8dce0, snow: 1, tex: 'aguja' }),
+      palma: leafMaterial({ dark: 0x3a7a30, light: 0x8cc848, warm: 0xc8d060, reveal: false, tex: 'fronda' }),
     };
     // Árboles: tres variantes de cada uno, con hojas de verdad de cerca y copas simples de lejos
     const trees = (name, items, gen, wood, leaf, n, near, mid, radius) => {
@@ -489,14 +505,14 @@
       }
     };
     trees('coloso', W.coloso, (s) => giantTree(s), barkG, L.coloso, 3, 26, 70, 4.5);
-    trees('roble', W.roble, (s) => giantTree(s + 300, true), barkP, L.roble, 3, 20, 55, 3);
+    trees('roble', W.roble, (s) => giantTree(s + 300, true), barkR, L.roble, 3, 20, 55, 3);
     trees('pino', W.pino, pine, barkP, L.pino, 2, 22, 60, 3);
     trees('nevado', W.nevado, pine, barkS, L.nevado, 2, 22, 60, 3);
     trees('palma', W.palma.map((t) => ({ ...t, s: t.s * 0.98 })), palm, barkPalm, L.palma, 2, 24, 65, 3);
     trees('seco', W.seco, deadTree, barkD, null, 3, 0, 0, 3);
 
     // Cactus barnizados por el sol
-    const cac = P.surface({ set: 'estuco', scale: 0.9, bump: 0.5, color: 0x5fa04a, roughness: 0.75 });
+    const cac = P.surface({ set: 'cactus', scale: 0.7, bump: 0.6, color: 0x5fa04a, roughness: 0.75 });
     for (let k = 0; k < 2; k++) field({ name: 'cactus', radius: 2, lods: [{ hasta: 26, piezas: [[cactusPlant(3 + k), cac]] }, { hasta: 75, piezas: [[cactusPlant(3 + k, 9), cac]] }, { hasta: 1e9, piezas: [[cactusPlant(3 + k, 5), cac]] }], cast: [[cactusPlant(3 + k, 9), ghost]] }, W.cactus.filter((_, i) => i % 2 === k).map((t) => ({ x: t.x, y: t.y - 0.05, z: t.z, s: t.s, rot: t.rot })));
 
     // Rocas: el color y lo que las cubre dependen de la tierra donde están
@@ -524,9 +540,13 @@
 
     // Cristales: brillan por dentro y en los bordes
     const cry = P.craft(P.shiny(new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.18, metalness: 0, flatShading: true, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1 })), 'cristal', (sh) => {
-      Object.assign(sh.uniforms, P.shared);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHy;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHy = position.y;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHy; uniform float uNight, uTime;').replace('#include <emissivemap_fragment>', '').replace('#include <aomap_fragment>', '{ float f = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 2.0); totalEmissiveRadiance += vColor * (0.10 + f * 0.45 + smoothstep(0.0, 1.9, vHy) * 0.16) * (0.8 + uNight * 1.3); }');
+      Object.assign(sh.uniforms, P.shared, { tP: P.paint[1] });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHy; varying vec3 vCP; varying vec3 vCW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHy = position.y; vCP = position; vCW = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHy; varying vec3 vCP; varying vec3 vCW; uniform float uNight, uTime; uniform sampler2D tP;')
+        // Vetas a dos profundidades: al moverse la cámara se corren y parece que hay algo dentro
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          { vec3 cv = normalize(vCW - cameraPosition); vec2 cu = vec2(vCP.x + vCP.z * 0.8, vCP.y * 0.55); float v1 = texture2D(tP, cu * 1.1).g, v2 = texture2D(tP, cu * 0.6 + vec2(cv.x + cv.z, cv.y) * 0.22 + 0.37).r; float sh_ = smoothstep(0.52, 0.72, v2);
+            diffuseColor.rgb *= (0.55 + 0.75 * v1) * (0.80 + 0.35 * smoothstep(0.0, 1.6, vHy)); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.3 + 0.16, sh_ * 0.7); }`).replace('#include <emissivemap_fragment>', '').replace('#include <aomap_fragment>', '{ float f = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 2.0); totalEmissiveRadiance += vColor * (0.10 + f * 0.45 + smoothstep(0.0, 1.9, vHy) * 0.16) * (0.8 + uNight * 1.3); }');
     });
     for (let v = 0; v < 2; v++) field({ name: 'cristales', radius: 2.4, tint: true, lods: [{ hasta: 1e9, piezas: [[crystal(4 + v), cry]] }], cast: [[crystal(4 + v), ghost]] }, W.cristales.filter((_, i) => i % 2 === v).map((t) => ({ x: t.x, y: t.y - 0.05, z: t.z, s: t.s * 1.05, rot: t.rot, c: { 0xdff4ff: 0x8cc4e4, 0x9fd8ff: 0x5fb0e8, 0xe0d0ff: 0xa58ae0, 0x7fd0ff: 0x3fa8e8, 0xc895ff: 0xa860ec, 0xff9ad5: 0xe85cae, 0xb98cff: 0x8c58ea, 0xffe08a: 0xe8b23c }[t.c] || t.c })));
 
@@ -536,11 +556,13 @@
       // El sombrero de las setas va barnizado, como mojado por el rocío
       const m = glow ? P.shiny(new THREE.MeshPhysicalMaterial({ ...o, clearcoat: 1, clearcoatRoughness: 0.14, envMapIntensity: 0.6 })) : new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
       return P.craft(m, `blando${glow}`, (sh) => {
-        Object.assign(sh.uniforms, P.shared);
+        Object.assign(sh.uniforms, P.shared, { tP: P.paint[0] });
         // Vértices en 2 = llevan el color de la instancia; el resto conserva el suyo
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vCap; varying vec3 vOP;').replace('#include <color_vertex>', 'vCap = step(1.5, color.r); vOP = position;\nvColor = vCap > 0.5 ? vec3(1.0) : color;\n#ifdef USE_INSTANCING_COLOR\nif (vCap > 0.5) vColor = instanceColor;\n#endif');
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying float vCap; varying vec3 vOP; uniform float uNight, uTime;')
+          .replace('#include <common>', '#include <common>\nvarying float vCap; varying vec3 vOP; uniform float uNight, uTime; uniform sampler2D tP;')
+          // Sombrero y pie: manchas y fibras · Pétalos: rayas finas hacia afuera
+          .replace('#include <color_fragment>', `#include <color_fragment>\n{ float oa = atan(vOP.z, vOP.x); ${glow ? 'vec2 mu = mix(vec2(oa * 0.95, vOP.y * 0.8), vOP.xz * 0.8, step(0.52, vOP.y)); vec4 mt = texture2D(tP, mu); diffuseColor.rgb *= 0.62 + 0.76 * mix(mt.a, mt.r * 0.5 + mt.b * 0.5, vCap);' : 'diffuseColor.rgb *= 0.90 + 0.14 * sin(oa * 42.0) * smoothstep(0.02, 0.09, length(vOP.xz));'} }`)
           .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>' + (glow ? '\nmaterial.clearcoat *= vCap;' : ''))
           .replace('#include <emissivemap_fragment>', glow
             ? `vec3 dv = normalize(vOP - vec3(0.0, 0.55, 0.0)); vec2 sp = vec2(atan(dv.z, dv.x) * 2.4, dv.y * 5.0); vec2 si = floor(sp), sf = fract(sp) - 0.5; float rnd = fract(sin(dot(si, vec2(12.9, 78.2))) * 437.5); float dot_ = vCap * step(0.35, rnd) * smoothstep(0.34, 0.26, length(sf) / (0.6 + rnd * 0.6));
@@ -555,10 +577,10 @@
     // Plantas pequeñas que solo existen cerca del jugador: se calculan por parcelas de 16 m, siempre
     // iguales para todos, según el clima y la zona.
     const small = {
-      helecho: field({ name: 'helechos', radius: 1, far: 60, lods: [{ hasta: 1e9, piezas: [[fern(3), leafMaterial({ dark: 0x2a5a22, light: 0x8cc044, warm: 0xa8c850, sway: 6, reveal: false })]] }] }),
+      helecho: field({ name: 'helechos', radius: 1, far: 60, lods: [{ hasta: 1e9, piezas: [[fern(3), leafMaterial({ dark: 0x2a5a22, light: 0x8cc044, warm: 0xa8c850, sway: 6, reveal: false, tex: 'fronda' })]] }] }),
       flor: field({ name: 'flores', radius: 0.5, far: 42, tint: true, lods: [{ hasta: 1e9, piezas: [[flower(), soft(0.7, false)]] }] }),
       seta: field({ name: 'setas chicas', radius: 0.6, far: 46, tint: true, lods: [{ hasta: 1e9, piezas: [[big, shroomM]] }] }),
-      seco: field({ name: 'matas secas', radius: 0.8, far: 55, lods: [{ hasta: 1e9, piezas: [[fern(8), leafMaterial({ dark: 0x8a6a3a, light: 0xd0b060, warm: 0xe0c878, sway: 6, reveal: false })]] }] }),
+      seco: field({ name: 'matas secas', radius: 0.8, far: 55, lods: [{ hasta: 1e9, piezas: [[fern(8), leafMaterial({ dark: 0x8a6a3a, light: 0xd0b060, warm: 0xe0c878, sway: 6, reveal: false, tex: 'fronda' })]] }] }),
       piedra: field({ name: 'piedritas', radius: 0.5, far: 34, tint: true, lods: [{ hasta: 1e9, piezas: [[rock(9, 1), P.surface({ set: 'roca', scale: 0.6, bump: 0.6 })]] }] }),
     };
     const CELL = 16, cells = new Map(), tones = [0x5fc8ea, 0xb482f0, 0xe05a48, 0xf09a4a], petals = [0xffffff, 0xf4d84a, 0xc8a0f0, 0xf0a0b8];
