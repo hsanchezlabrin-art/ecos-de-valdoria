@@ -1,6 +1,6 @@
 """Esculpe las figuras y las deja en el juego.
 
-blender --background --python blender/scripts/exporta_figuras.py -- <modulo> [nombres…] [--blend]
+blender --background --python blender/scripts/exporta_figuras.py -- <modulo> [nombres…] [--blend | --solo-blend]
 
 <modulo>: criaturas, gente u objetos. Escribe juego/assets/models/figuras/<nombre>.glb y
 blender/datos_figuras/<nombre>.json (huesos y medidas; después correr junta_datos.py). Con --blend guarda además
@@ -21,7 +21,8 @@ import esculpir as E  # noqa: E402
 args = sys.argv[sys.argv.index("--") + 1:]
 mod = importlib.import_module(args[0])
 nombres = [a for a in args[1:] if not a.startswith("--")] or list(mod.FIGS)
-blend = "--blend" in args
+solo = "--solo-blend" in args  # solo el .blend, sin tocar el juego
+blend = solo or "--blend" in args
 sal = os.path.join(RAIZ, "juego", "assets", "models", "figuras")
 datos = os.path.join(RAIZ, "blender", "datos_figuras")
 os.makedirs(sal, exist_ok=True)
@@ -32,6 +33,10 @@ for i, n in enumerate(nombres):
     try:
         f = mod.FIGS[n]()
         niv = E.construye(f)
+        if solo:
+            E.al_blend(f, niv[0], (i % 8 * 3.0, i // 8 * -3.5, 0))
+            print(f"OK {n}: {sum(len(p['tri']) for p in niv[0])} tri (solo .blend), {time.time() - t:.1f}s", flush=True)
+            continue
         kb = E.escribe_glb(f, niv, os.path.join(sal, n + ".glb")) // 1024
         alto = max(float(p["co"][:, 1].max()) for p in niv[0])
         d = {"h": [[h[0], h[1], [round(v, 4) for v in h[2]]] for h in f.huesos], "alto": round(alto, 3), **f.extra}

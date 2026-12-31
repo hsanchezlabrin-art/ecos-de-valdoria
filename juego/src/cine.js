@@ -9,10 +9,10 @@
   const LEVELS = {
     baja: null,
     media: { clouds: 10, cres: 5, ares: 3, shafts: 0, blur: 0 },
-    alta: { refl: 14, clouds: 22, cres: 4, ares: 2, shafts: 10, blur: 6 },
-    ultra: { refl: 24, clouds: 40, cres: 3, ares: 2, shafts: 16, blur: 10 },
+    alta: { refl: 14, clouds: 22, cres: 4, ares: 2, shafts: 10, blur: 6, dof: 18 },
+    ultra: { refl: 24, clouds: 40, cres: 3, ares: 2, shafts: 16, blur: 10, dof: 34 },
   };
-  const on = { atmos: true, clouds: true, shafts: true, blur: true };
+  const on = { atmos: true, clouds: true, shafts: true, blur: true, humo: true, dof: true };
 
   const ATMOS = `
     const float RG = 6360.0, RT = 6420.0; const vec3 BR = vec3(5.8e-3, 13.5e-3, 33.1e-3); const float BM = 4.5e-3; const vec3 BO = vec3(0.65e-3, 1.88e-3, 0.085e-3);
@@ -192,9 +192,26 @@
       { TAPS: 6 }
     );
 
-    const T = { air: rt(1, 1), c0: rt(1, 1), c1: rt(1, 1), mix: rt(1, 1), blur: rt(1, 1) };
+    // Profundidad de campo: lo que queda lejos del punto de interés se desenfoca como en una cámara.
+    // Jugando es apenas un velo en la lejanía; al hablar con alguien, el fondo se ablanda de verdad.
+    // cocM deja en el alfa cuánto se desenfoca cada punto (+ lejos, − cerca), dofM junta muestras en
+    // un disco y finM lo mezcla con la imagen nítida.
+    const COC = `uniform vec4 uRange; uniform vec2 uAmt; float coc(float z, vec2 uv){ float D = z > 0.9999999 ? 1e4 : length(wpos(uv, z) - uCam); return smoothstep(uRange.z, uRange.w, D) * uAmt.y - (1.0 - smoothstep(uRange.x, uRange.y, D)) * uAmt.x; }`;
+    const du = { ...U, tScene: { value: null }, tHalf: { value: null }, uRange: { value: new THREE.Vector4() }, uAmt: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() } };
+    const cocM = mat(`varying vec2 vUv; uniform sampler2D tScene; uniform vec2 uPx; ${REC} ${COC} void main(){ vec4 s = vec4(0.0); float w = 0.0; float c0 = coc(texture2D(tDepth, vUv).r, vUv); for (int i = 0; i < 4; i++){ vec2 u = vUv + (vec2(i & 1, i >> 1) - 0.5) * uPx; vec3 c = texture2D(tScene, u).rgb; float k = 1.0 / (1.0 + max(c.r, max(c.g, c.b)) * 0.25); s.rgb += c * k; w += k; } gl_FragColor = vec4(s.rgb / w, c0); }`, du);
+    const dofM = mat(
+      `varying vec2 vUv; uniform sampler2D tHalf; uniform vec2 uPx; uniform float uFrame; ${REC}
+      void main(){ vec4 c = texture2D(tHalf, vUv); float R = 0.0; for (int i = 0; i < 6; i++){ float a = float(i) * 1.0472; R = max(R, -texture2D(tHalf, vUv + vec2(cos(a), sin(a)) * uPx * 7.0).a); } float me = abs(c.a); float rad = max(me, R); if (rad < 0.02){ gl_FragColor = c; return; }
+        vec3 s = c.rgb; float w = 1.0, near = 0.0; float j = ign(gl_FragCoord.xy, 0.0) * 6.2832;
+        for (int i = 0; i < TAPS; i++){ float r = sqrt((float(i) + 0.5) / float(TAPS)), a = float(i) * 2.39996 + j; vec4 q = texture2D(tHalf, vUv + vec2(cos(a), sin(a)) * r * rad * uPx); float f = q.a < 0.0 ? smoothstep(r * rad - 1.5, r * rad + 0.5, -q.a) : min(smoothstep(r * rad - 2.0, r * rad + 0.5, q.a) + 0.0, step(0.0, c.a + 0.02)); s += q.rgb * f; w += f; near += q.a < -0.3 ? f : 0.0; }
+        gl_FragColor = vec4(s / w, max(me, near / float(TAPS) * R * 1.6)); }`,
+      du, { TAPS: 18 }
+    );
+    const finM = mat(`varying vec2 vUv; uniform sampler2D tScene, tHalf; uniform vec2 uPx; ${REC} ${COC} void main(){ vec3 c = texture2D(tScene, vUv).rgb; vec4 b = vec4(0.0); for (int i = 0; i < 4; i++) b += texture2D(tHalf, vUv + (vec2(i & 1, i >> 1) - 0.5) * uPx) * 0.25; float k = max(abs(coc(texture2D(tDepth, vUv).r, vUv)), b.a * step(uRange.x + 0.01, 1e3) * step(0.01, uAmt.x)); gl_FragColor = vec4(mix(c, b.rgb, smoothstep(0.35, 1.6, k)), 1.0); }`, du);
+
+    const T = { half: rt(1, 1), dof: rt(1, 1), fin: rt(1, 1), air: rt(1, 1), c0: rt(1, 1), c1: rt(1, 1), mix: rt(1, 1), blur: rt(1, 1) };
     T.air.texture.minFilter = T.air.texture.magFilter = THREE.NearestFilter;
-    S = { renderer, sun, U, T, pass, skyM, skyRT, cloudM, airM, mixM, blurM, w: 0, h: 0, q: '', lastSun: new THREE.Vector3(9, 9, 9), lastNight: 9, vp: new THREE.Matrix4(), prevVP: new THREE.Matrix4(), prevCam: new THREE.Vector3(), prevT: 0, bodies: new Map(), pmrem: new THREE.PMREMGenerator(renderer), env: null, envSun: new THREE.Vector3(9, 9, 9), fog: null, scene, camera };
+    S = { renderer, sun, U, T, pass, skyM, skyRT, cloudM, airM, mixM, blurM, cocM, dofM, finM, du, talk: 0, w: 0, h: 0, q: '', lastSun: new THREE.Vector3(9, 9, 9), lastNight: 9, vp: new THREE.Matrix4(), prevVP: new THREE.Matrix4(), prevCam: new THREE.Vector3(), prevT: 0, bodies: new Map(), pmrem: new THREE.PMREMGenerator(renderer), env: null, envSun: new THREE.Vector3(9, 9, 9), fog: null, scene, camera };
     // Color del horizonte, para la niebla simple de la calidad Baja
     S.hzM = mat(`${LUT} void main(){ gl_FragColor = vec4((skyAt(normalize(vec3(1.0, 0.10, 0.0))) + skyAt(normalize(vec3(-1.0, 0.10, 0.0))) + skyAt(normalize(vec3(0.0, 0.10, 1.0)))) / 3.0, 1.0); }`, U);
     S.hzRT = rt(1, 1, THREE.UnsignedByteType);
@@ -289,6 +306,11 @@
       T.c1.setSize(Math.ceil(W / c), Math.ceil(H / c));
       T.mix.setSize(W, H);
       T.blur.setSize(W, H);
+      T.half.setSize(lv.dof ? W >> 1 : 1, lv.dof ? H >> 1 : 1);
+      T.dof.setSize(T.half.width, T.half.height);
+      T.fin.setSize(lv.dof ? W : 1, lv.dof ? H : 1);
+      S.dofM.defines.TAPS = lv.dof || 1;
+      S.dofM.needsUpdate = true;
       S.cloudM.defines.STEPS = lv.clouds;
       S.airM.defines.SHAFTS = lv.shafts;
       S.blurM.defines.TAPS = Math.max(1, lv.blur);
@@ -319,6 +341,7 @@
       au.uSM.value.copy(S.sun.shadow.matrix);
       au.uFar.value = (G.viewFar || 390) * 1.7;
       S.pass(S.airM, T.air);
+      if (V.Humo) V.Humo.draw(S, T.air, camera);
     }
     const mu = S.mixM.uniforms;
     mu.tScene.value = main.texture;
@@ -355,6 +378,24 @@
       S.pass(S.blurM, T.blur);
       out = T.blur;
     }
+    if (on.dof && lv.dof) {
+      const f = api.focus(U.uCam.value), d = S.du;
+      S.talk += ((f.talk ? 1 : 0) - S.talk) * Math.min(1, dt * 3.5);
+      const k = S.talk * S.talk * (3 - 2 * S.talk), mix = (a, b) => a + (b - a) * k;
+      if (f.talk) (S.fn = f.near), (S.ff = f.far);
+      const fn = S.fn || f.near, ff = S.ff || f.far, px = H / 720; // radios en píxeles a media resolución
+      d.uRange.value.set(fn * 0.35, fn * 0.75, mix(f.far + 26, ff + 1.2), mix(f.far + 110, ff + 15));
+      d.uAmt.value.set(k * 3.5 * px, mix(1.7, 6.5) * px);
+      d.tScene.value = out.texture;
+      d.uPx.value.set(1 / W, 1 / H);
+      S.pass(S.cocM, T.half);
+      d.tHalf.value = T.half.texture;
+      d.uPx.value.set(1 / T.half.width, 1 / T.half.height);
+      S.pass(S.dofM, T.dof);
+      d.tHalf.value = T.dof.texture;
+      S.pass(S.finM, T.fin);
+      out = T.fin;
+    }
     renderer.shadowMap.autoUpdate = auto;
     S.prevVP.copy(S.vp);
     S.prevCam.copy(U.uCam.value);
@@ -365,6 +406,15 @@
 
   const api = (V.Cine = {
     install, update, on, LEVELS,
+    // Qué debe verse nítido: distancias desde la cámara, y si se está hablando con alguien
+    focus(cam) {
+      const p = G.player && G.player.pos, n = G.npcSel, d = p ? cam.distanceTo(p) : 8;
+      if (p && n && n.root && Math.hypot(n.root.position.x - p.x, n.root.position.z - p.z) < 6) {
+        const e = cam.distanceTo(n.root.position);
+        return { near: Math.min(d, e), far: Math.max(d, e), talk: true };
+      }
+      return { near: d, far: d, talk: false };
+    },
     bodies: () => [], // personajes en pantalla: { id, pos, r (radio), h (altura) }
     get uniforms() { return S && S.U; },
     get state() { return S; },

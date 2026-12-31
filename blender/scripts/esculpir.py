@@ -473,6 +473,7 @@ def _extrae(p, paso):
 def construye(fig, lod=0.24):
     """[{tipo, co, no, col, j, w, tri}] por pieza, para el nivel completo y el lejano."""
     idx = {h[0]: i for i, h in enumerate(fig.huesos)}
+    fig.piezas = [p for p in fig.piezas if p.formas]
     tam = max(1e-3, float(np.max([p.caja_total()[1] - p.caja_total()[0] for p in fig.piezas])))
     crudas = []
     for p in fig.piezas:

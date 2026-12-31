@@ -542,7 +542,7 @@
     const B = f.B, x = f.data;
     f.rig.scale.setScalar(scale);
     const m = { fig: f, kind, root: f.root, rig: f.rig, head: B.head, scale, height: (kind === 'hum' ? 2.5 : kind === 'quad' ? 1.5 : o.h || 1.2) * scale };
-    if (kind === 'hum') Object.assign(m, { lArm: B.lArm, rArm: B.rArm, lLeg: B.lLeg, rLeg: B.rLeg, lHand: B.lAnte, rHand: B.rAnte, grip: x.mano || [0, -0.4, 0.03], weapon: null, weaponType: null, bladeMat: null, torsoMat: null, hasCape: true });
+    if (kind === 'hum') Object.assign(m, { lArm: B.lArm, rArm: B.rArm, lLeg: B.lLeg, rLeg: B.rLeg, lHand: B.lMano || B.lAnte, rHand: B.rMano || B.rAnte, grip: x.mano || [0, -0.4, 0.03], weapon: null, weaponType: null, bladeMat: null, torsoMat: null, hasCape: true });
     if (kind === 'quad') m.legs = [B.pataDL, B.pataDR, B.pataTL, B.pataTR].filter(Boolean);
     if (kind === 'blob') Object.assign(m, { form: x.forma || o.kind, fly: { bug: 1.1, bat: 1.4, orb: 1 }[o.kind] || 0, wings: [] });
     if (o.cape && x.capa) m.rig.add(cape(x.capa[0], x.capa[1], mat(o.cape, { side: THREE.DoubleSide }), x.capa[2], x.capa[3]));
@@ -623,7 +623,7 @@
     const swing = atk > 0 ? Math.sin(Math.PI * (1 - atk)) : 0;
     if (m.fig && !(swim > 0.01)) {
       if (m.kind === 'hum' && m.rig.rotation.x !== 0 && !m.dying) m.rig.rotation.x = 0;
-      return V.Figuras.anima(m, t, walk, swing);
+      return V.Figuras.anima(m, t, walk, swing, atk);
     }
     if (m.kind === 'blob') {
       // Saltitos al moverse; los voladores flotan y aletean; al atacar se lanzan hacia adelante

@@ -162,6 +162,7 @@
       G.natura.update(camera, t);
       G.dense(t);
       V.Tela.update(dt, t);
+      V.Humo.update(dt, scene);
       V.Figuras.update(dt, camera.position);
       // Partículas: se rehacen si cambia la calidad
       const n = V.Polvo.SIZE[V.Gfx.quality];
@@ -818,6 +819,34 @@
     }
   }
 
+  // Vida de los NPC cercanos: respiran y miran, saludan al que llega y cada tanto recogen algo.
+  // Se turnan: los que están a más de 18 m se mueven un cuadro sí y uno no.
+  const WORKERS = /mercader|subasta|herrero|establo|corvin|guia/;
+  let lifeN = 0;
+  function liveNpcs() {
+    if (!V.Captura || !G.natura) return;
+    const p = G.player && G.player.pos, c = camera.position;
+    lifeN++;
+    G.world.npcs.forEach((n, i) => {
+      if (!n.root.visible || !n.model.fig) return;
+      const r = n.root.position, d = Math.hypot(r.x - c.x, r.z - c.z);
+      if (d > 48 || (d > 18 && (lifeN + i) & 1)) return;
+      if (p) {
+        const near = Math.hypot(r.x - p.x, r.z - p.z) < 5.5;
+        if (near && !n.cerca && G.time > (n.saludoT || 0)) {
+          V.Figuras.gesto(n.model, 'saludo', 1.15);
+          n.saludoT = G.time + 25;
+        }
+        n.cerca = near;
+        if (!near && WORKERS.test(n.id) && G.time > (n.obraT = n.obraT || G.time + 4 + ((i * 7) % 13))) {
+          V.Figuras.gesto(n.model, 'recoger', 0.95);
+          n.obraT = G.time + 14 + ((i * 5) % 11);
+        }
+      }
+      V.Models.animateModel(n.model, G.time, 0, 0);
+    });
+  }
+
   const clock = new THREE.Clock();
   function loop(now = performance.now()) {
     // Tope de cuadros (pantallas de 90/120 Hz en celulares): este cuadro se salta
@@ -853,6 +882,7 @@
     }
     for (const n of G.world.npcs) if (n.model && n.model.root.userData.veil) n.model.root.userData.veil.material.opacity = 0.4 + Math.sin(G.time * 3) * 0.15;
     if (++npcTick % 10 === 0) cullNpcs();
+    liveNpcs();
     if (G.world.crystal) {
       G.world.crystal.rotation.y += dt * 0.8;
       G.world.crystal.position.y = 1.45 + Math.sin(G.time * 1.6) * 0.08;

@@ -700,8 +700,10 @@
         spawnRing(ev.pos, ev.color, ev.r, ev.life);
         break;
       case 'faller':
-        if (ev.fx === 'meteor' || ev.fx === 'glue' || ev.fx === 'sword') spawnFaller(ev.fx, ev.at, ev.dur);
-        else if (ev.fx === 'acorn') {
+        if (ev.fx === 'meteor' || ev.fx === 'glue' || ev.fx === 'sword') {
+          spawnFaller(ev.fx, ev.at, ev.dur);
+          if (V.Humo && ev.fx !== 'glue') setTimeout(() => V.Humo.puff(ev.at, Math.min(6, ev.r || 3), ev.fx === 'meteor' ? { kind: 'boom', color: 0x8a7a70, life: 1.7, dens: 0.6 } : { life: 1.5, dens: 0.6 }), ev.dur * 1000);
+        } else if (ev.fx === 'acorn') {
           const n = ev.r > 5 ? 22 : 12;
           for (let k = 0; k < n; k++) spawnFaller('acorn', { x: ev.at.x + (Math.random() * 2 - 1) * ev.r * 0.8, y: ev.at.y, z: ev.at.z + (Math.random() * 2 - 1) * ev.r * 0.8 }, ev.dur * (0.7 + Math.random() * 0.3));
         }
@@ -779,6 +781,7 @@
         break;
       case 'firewave':
         spawnZone(ev.at, ev.r, 0xff6a2a, 1.2);
+        if (V.Humo) V.Humo.puff(ev.at, Math.min(6, ev.r), { kind: 'boom', color: 0x8a7a70, life: 1.8, dens: 0.55 });
         spawnRing(ev.at, 0xff4a1a, ev.r, 0.9);
         for (let k = 0; k < 10; k++) {
           const a = Math.random() * Math.PI * 2;
@@ -795,6 +798,7 @@
         break;
       case 'geyser':
         spawnRing(ev.at, 0xf4f0e6, 2.4, 0.6);
+        if (V.Humo) V.Humo.puff(ev.at, 2.6, { color: 0xffffff, life: 1.4, dens: 0.7 });
         break;
       case 'teleport':
         if (ev.ent) ev.ent.seen = false; // en la próxima instantánea aparece directamente en el destino
@@ -855,6 +859,7 @@
         break;
       case 'combo':
         spawnComboBurst(ev.pos, ev.color, ev.r);
+        if (V.Humo) V.Humo.puff(ev.pos, Math.min(5, ev.r), { color: new THREE.Color(ev.color).lerp(new THREE.Color(0xffffff), 0.55).getHex(), life: 1.3, dens: 0.35 });
         for (const id of ev.hop || []) {
           const m = net.mobs.get(id);
           if (m && m.view) m.view.hopT = 0.6;
@@ -1210,7 +1215,14 @@
       life: dur + 0.15,
       fade: 0.15,
       base: [0.9, 0.35],
-      tick: () => fill.scale.setScalar(Math.min(1, (G.time - t0) / dur)),
+      tick: () => {
+        const k = (G.time - t0) / dur;
+        fill.scale.setScalar(Math.min(1, k));
+        if (k >= 1 && !g.userData.hit) { // cayó el golpe: polvo levantado del suelo
+          g.userData.hit = true;
+          if (V.Humo) V.Humo.puff({ x: at.x, y, z: at.z }, Math.min(9, r * 1.15), { life: 1.8, dens: 0.6 });
+        }
+      },
     });
   }
 

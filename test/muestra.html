@@ -42,7 +42,7 @@ const OLD = qs.has('antes');
 const $ = (id) => document.getElementById(id);
 const load = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = `${src}?t=${Date.now()}`; s.onload = res; s.onerror = () => rej(new Error(src)); document.head.append(s); });
 (async () => {
-  for (const f of ['version', 'state', 'config', 'data', 'terrain', 'gfx', 'pbr', 'natura', 'cine', 'polvo', 'tela', 'figuras_datos', 'figuras', 'models', 'actors', 'world']) await load(`../juego/src/${f}.js`);
+  for (const f of ['version', 'state', 'config', 'data', 'terrain', 'gfx', 'pbr', 'natura', 'cine', 'polvo', 'tela', 'humo', 'captura_datos', 'captura', 'figuras_datos', 'figuras', 'models', 'actors', 'world']) await load(`../juego/src/${f}.js`);
   const base = document.createElement('base'); base.href = '../juego/'; document.head.prepend(base);
   await V.Actors.request('elfo', 'm');
   await V.Actors.preload(() => {});
@@ -95,6 +95,7 @@ function start() {
   let yaw = 0, walk = 0, atk = 0, tour = qs.has('paseo'), tourA = 0;
   const cam = G.cam;
   Object.assign(cam, { yaw: +(qs.get('yaw') || 2.4), pitch: +(qs.get('pitch') || 0.34), dist: +(qs.get('dist') || 11) });
+  V.Cine.focus = (c) => { const d = c.distanceTo(pos); return { near: d, far: d, talk: !!window.HABLA }; };
   V.Cine.bodies = () => [{ id: 'yo', pos, r: 1.25, h: 3 }];
 
   const keys = {};
@@ -122,7 +123,7 @@ function start() {
   for (const q of ['baja', 'media', 'alta', 'ultra']) $('q').add(new Option(V.Gfx.PRESETS[q].label, q));
   $('q').value = V.Gfx.quality;
   $('q').onchange = (e) => { V.Gfx.setQuality(e.target.value); };
-  if (!OLD) for (const [k, l] of [['atmos', 'Dispersión atmosférica'], ['clouds', 'Nubes volumétricas'], ['shafts', 'Rayos de luz'], ['blur', 'Desenfoque de movimiento'], ['dust', 'Partículas en GPU']]) {
+  if (!OLD) for (const [k, l] of [['atmos', 'Dispersión atmosférica'], ['clouds', 'Nubes volumétricas'], ['shafts', 'Rayos de luz'], ['blur', 'Desenfoque de movimiento'], ['humo', 'Humo volumétrico'], ['dof', 'Profundidad de campo'], ['dust', 'Partículas en GPU']]) {
     const lab = document.createElement('label'), i = document.createElement('input');
     i.type = 'checkbox'; i.checked = true;
     i.onchange = () => (k === 'dust' ? dust && (dust.mesh.visible = i.checked) : (V.Cine.on[k] = i.checked));
@@ -164,9 +165,11 @@ function start() {
       natura.update(camera, pos);
       dense(pos);
       V.Tela.update(dt, pos);
+      V.Humo.update(dt, scene);
       V.Figuras.update(dt, camera.position);
       if (dust && dust.mesh.visible) dust.update(dt, pos, pos);
     }
+    for (const m of parade) if (window.VIVO) V.Models.animateModel(m, G.time, m.anda || 0, 0, 0);
     V.Gfx.render(scene, camera);
   }
   // Desfile para revisar modelos: await desfile('monstruos', 0) · 'heroes' · 'mascotas'
@@ -201,6 +204,71 @@ function start() {
     parade.forEach((m, i) => { try { M.animateModel(m, 1 + i, 0, 0, 0); } catch (e) { console.error(e); } });
     for (let i = 0; i < 14; i++) { step(0.03); await new Promise((r) => setTimeout(r, 8)); }
     return `${from}-${from + list.length} de ${total}`;
+  };
+  // Tira de cuadros de un movimiento capturado: await tira('elfo', 'tajo', 7) · tira('npc_gremio', 'saludo')
+  window.tira = async (who, clip, n = 7, gap = 2) => {
+    for (const m of parade) scene.remove(m.root);
+    parade = [];
+    const D = V.Data, M = V.Models, hum = D.CLASSES[who];
+    if (hum) await V.Actors.request(who, 'm');
+    for (let i = 0; i < n; i++) {
+      let m;
+      if (hum) { m = V.Actors.buildHero(who, 'm'); M.setWeaponLook(m, D.ITEMS[D.weaponFor(who, 'azul')]); }
+      else m = who.startsWith('npc_') ? M.buildNpc(D.NPCS.find((d) => 'npc_' + d.id === who)) : M.buildMob(D.MOBS[who]);
+      V.Pbr.dress(m);
+      const o = (i - (n - 1) / 2) * gap;
+      m.root.position.set(pos.x + Math.cos(cam.yaw) * o, 0, pos.z - Math.sin(cam.yaw) * o);
+      m.root.position.y = heightAt(m.root.position.x, m.root.position.z);
+      m.root.rotation.y = cam.yaw + 0.7;
+      scene.add(m.root);
+      parade.push(m);
+    }
+    hero.root.visible = false;
+    for (let i = 0; i < 80 && parade.some((m) => m.fig && !m.fig.ready); i++) await new Promise((r) => setTimeout(r, 50));
+    parade.forEach((m, i) => {
+      if (hum && !{ caminar: 1, correr: 1 }[clip] && m.actions[clip]) { // golpe tal como sale en el juego
+        m.forceAtk = clip;
+        M.animateModel(m, 1, 0, 0, 0);
+        M.animateModel(m, 1.001, 0, 1, 0);
+        for (let k = 0, T = (0.7 * (i + 0.5)) / n, t = 0; t < T; t += 0.02) M.animateModel(m, 1.001 + t + 0.02, 0, 0.5, 0);
+      } else if (hum) {
+        const a = { caminar: 'walk', correr: 'run' }[clip] || clip;
+        for (const [k, act] of Object.entries(m.actions)) { act.setEffectiveWeight(k === a ? 1 : 0); act.timeScale = 1; if (k === a) act.reset().play(); }
+        m.mixer.update((m.actions[a].getClip().duration * (i + 0.02)) / n);
+      } else { M.animateModel(m, 1, 0, 0, 0); const c = V.Captura.info(clip), h = V.Captura.pose(m.fig.B, clip, (c.n / c.fps) * i / n, 1); m.rig.position.y = (h - 1) * m.fig.B.lLeg.userData.at[1]; }
+    });
+    for (let i = 0; i < 12; i++) { step(0.03); await new Promise((r) => setTimeout(r, 8)); }
+    return parade.length;
+  };
+  // Hace andar a los modelos en su sitio de verdad (se mueven y vuelven): await marcha(['npc_sanadora', 'gnomo:arcoiris'], 5, 1.2)
+  window.marcha = async (list, vel = 5, secs = 1.2) => {
+    for (const m of parade) scene.remove(m.root);
+    parade = [];
+    const D = V.Data, M = V.Models;
+    for (const who of list) {
+      let m;
+      const [r, g] = who.split(':');
+      if (D.CLASSES[r]) { await V.Actors.request(r, 'm'); m = V.Actors.buildHero(r, 'm'); M.setWeaponLook(m, D.ITEMS[D.weaponFor(r, g || 'azul')]); M.setArmorLook(m, D.ITEMS[D.armorFor(r, g || 'azul')]); }
+      else m = who.startsWith('npc_') ? M.buildNpc(D.NPCS.find((d) => 'npc_' + d.id === who)) : M.buildMob(D.MOBS[who]);
+      V.Pbr.dress(m);
+      scene.add(m.root);
+      parade.push(m);
+    }
+    hero.root.visible = false;
+    for (let i = 0; i < 60; i++) { await new Promise((q) => setTimeout(q, 50)); if (i > 25 && parade.every((m) => !m.fig || m.fig.ready)) break; }
+    const face = cam.yaw + 0.9, n = parade.length, N = Math.round(secs / 0.025);
+    for (let k = 0; k <= N; k++) {
+      parade.forEach((m, i) => {
+        const o = (i - (n - 1) / 2) * 2.1, back = -vel * (N - k) * 0.025;
+        m.root.position.set(pos.x + Math.cos(cam.yaw) * o + Math.sin(face) * back, 0, pos.z - Math.sin(cam.yaw) * o + Math.cos(face) * back);
+        m.root.position.y = heightAt(m.root.position.x, m.root.position.z);
+        m.root.rotation.y = face;
+        M.animateModel(m, G.time + 0.025, vel ? 1 : 0, 0, 0);
+      });
+      step(0.025);
+      if (k % 4 === 0) await new Promise((q) => setTimeout(q, 4));
+    }
+    return V.Tela.count();
   };
   load('../test/medir.js');
   window.SAMPLE = { get dense() { return scene.getObjectByName('suelo denso'); }, step, pos, hit, G, renderer, natura, dust, hero, set yaw(v) { yaw = v; }, keys };

@@ -2,7 +2,7 @@
 El nombre de la figura es npc_<id>, con el id de NPCS en juego/src/data.js."""
 import math
 
-from criaturas import NEGRO, humanoide, mano
+import cuerpo as C
 from esculpir import Fig, curva, tono
 
 FIGS = {}
@@ -14,61 +14,43 @@ def figura(fn):
     return fn
 
 
-def persona(n, piel, ropa, piernas, pelo, tunica=False, largo=False, barba=False, mujer=False, capa=False, D=ORO, iris=0x4A7A9A, falda2=None, casco=False, tris=7600):
+def persona(n, piel, ropa, piernas, pelo, tunica=False, largo=False, barba=False, mujer=False, capa=False, D=ORO, iris=0x4A7A9A, falda2=None, casco=False, tris=9800):
+    """Viste el cuerpo humano base (cuerpo.py): las prendas son sus mismas formas, infladas."""
+    M = C.Medidas(mujer, barba)
     f = Fig(n, tris)
-    hom = 0.37 if mujer else 0.43
-    humanoide(f, hip=0.78, xh=0.15, hom=(hom, 1.58), cab=1.80, codo=0.36)
+    C.esqueleto(f, M)
+    hom = M.hom
     ropa2 = falda2 or tono(ropa, 0.72)
-    t = f.pieza("tela", k=0.06, relieve="pliegues", amp=0.016)
-    ancho = 0.52 if mujer else 0.62
-    t.caja((0, 1.30, 0), (ancho, 0.62, 0.42), ropa, "pecho", rd=0.17, afina=-0.10)
-    if mujer:
-        t.elip((0, 1.44, 0.10), (0.225, 0.125, 0.14), ropa, "pecho", k=0.05)
-    elif barba:
-        t.elip((0, 1.16, 0.10), (0.27, 0.22, 0.20), ropa, "pecho")
-    t.elip((-hom, 1.58, 0), (0.135, 0.13, 0.14), ropa, "lArm", sim=True)
-    t.caps((-hom, 1.56, 0), (-hom - 0.03, 1.25, 0), 0.115, 0.095, ropa, "lArm", sim=True)
+    t = f.pieza("tela", k=0.05, relieve="pliegues", amp=0.013)
+    C.torso(t, M, ropa, 0.022, 0.80)
+    q = f.pieza("tela", k=0.05, relieve="pliegues", amp=0.010)  # mangas aparte: así no se pegan al costado
+    C.brazo(q, M, ropa, 0.020)
+    p = f.pieza("piel", k=0.03, paso=0.0065, peso=1.3)
+    C.mano(p, M, piel)
     if tunica:
         f.hueso("falda", "rig", (0, 0.95, 0))
-        t.cil((0, 0.50, 0), 0.46, 0.98, ropa2, "falda", r2=0.26, rd=0.05, col2=ropa, eje=(-0.42, 0.25))
-        t.elip((0, 0.06, 0), (0.49, 0.06, 0.49), ropa2, "falda")
-        t.cil((-hom - 0.03, 1.09, 0.02), 0.165, 0.32, ropa2, "lAnte", r2=0.095, rd=0.02, sim=True)
-        z = f.pieza("cuero", k=0.03)
-        z.elip((-0.14, 0.055, 0.40), (0.10, 0.065, 0.16), piernas, "falda", sim=True)
+        # Falda en su propia pieza: el juego la mueve como tela (V.Tela.falda)
+        s = f.pieza("tela", k=0.05, relieve="pliegues", amp=0.024, e=1.0, peso=1.25)
+        s.cil((0, 0.52, 0), 0.43, 0.96, ropa2, "falda", r2=M.cad + 0.035, rd=0.05, col2=ropa, eje=(-0.42, 0.25))
+        s.toro((0, 0.065, 0), 0.425, 0.030, tono(ropa2, 1.18), "falda", k=0.012)
+        q.cil((-hom - 0.03, 1.09, 0.02), 0.150, 0.27, ropa2, "lAnte", r2=0.092, rd=0.02, sim=True)
+        q.toro((-hom - 0.03, 0.968, 0.02), 0.140, 0.018, tono(ropa2, 1.18), "lAnte", sim=True, k=0.01)
+        w = f.pieza("tela", k=0.04)
+        C.pierna(w, M, tono(piernas, 0.9), 0.012)
+        C.bota(f.pieza("cuero", k=0.03), M, piernas if piernas != 0xCFC6B2 else 0x8A6A46, alta=False)
     else:
-        t.caps((-hom - 0.03, 1.24, 0), (-hom - 0.03, 1.02, 0.02), 0.092, 0.075, ropa, "lAnte", sim=True)
-        t.cil((0, 0.92, 0), 0.33, 0.24, ropa, "rig", r2=0.27, rd=0.04)
-        t.caps((-0.15, 0.78, 0), (-0.15, 0.42, 0), 0.135, 0.11, piernas, "lLeg", sim=True)
-        t.caps((-0.15, 0.40, 0), (-0.15, 0.24, 0), 0.105, 0.10, piernas, "lPie", sim=True)
-        z = f.pieza("cuero", k=0.03)
-        z.cil((-0.15, 0.24, 0), 0.115, 0.26, 0x5A3A24, "lPie", r2=0.135, rd=0.03, sim=True)
-        z.elip((-0.15, 0.085, 0.07), (0.13, 0.085, 0.20), 0x5A3A24, "lPie", sim=True)
-        z.toro((-0.15, 0.37, 0), 0.125, 0.028, 0x7A5234, "lPie", sim=True)
+        w = f.pieza("tela", k=0.05, relieve="pliegues", amp=0.009)
+        w.elip((0, 0.930, 0), (M.cad + 0.020, 0.150, 0.215), piernas, "rig", k=0.08)
+        C.pierna(w, M, piernas, 0.018)
+        q.toro((-hom - 0.03, 1.005, 0.018), 0.066, 0.020, tono(ropa, 0.78), "lAnte", sim=True, k=0.01)  # puño
+        C.bota(f.pieza("cuero", k=0.03), M)
+    k = f.pieza("tela", k=0.012)
+    k.toro((0, 1.665, 0.0), 0.128 if mujer else 0.145, 0.032, tono(ropa, 0.80), "pecho", rot=(0.14, 0, 0))  # cuello
     c = f.pieza("cuero", k=0.015)
-    c.toro((0, 1.03, 0), 0.265 if not barba or mujer else 0.30, 0.045, 0x5A3A24, "pecho")
-    p = f.pieza("piel", k=0.05)
-    p.caja((0, 2.06, 0.02), (0.58, 0.58, 0.54), piel, "head", rd=0.25)
-    p.elip((0, 1.91, 0.08), (0.21, 0.13, 0.20), piel, "head")
-    p.caps((0, 1.58, 0), (0, 1.84, 0), 0.10, 0.10, piel, "head")
-    p.elip((0, 2.00, 0.295), (0.034, 0.030, 0.038) if mujer else (0.046, 0.040, 0.050), tono(piel, 0.93), "head", k=0.03)
-    p.elip((-0.295, 2.04, 0.02), (0.04, 0.07, 0.055), piel, "head", sim=True, k=0.02)
-    p.caps((-hom - 0.03, 1.10, 0), (-hom - 0.03, 0.92, 0.03), 0.062, 0.058, piel, "lAnte", sim=True)
-    mano(p, -hom - 0.03, 0.85, piel, 0.092)
-    f.extra["mano"] = [0, -0.38, 0.03]
-    # Cara
-    e = f.pieza("ojo", k=0.001, peso=2.4)
-    e.elip((-0.125, 2.055, 0.272), (0.058, 0.080 if mujer else 0.072, 0.035), 0xFFFFFF, "head", sim=True)
-    e.elip((-0.120, 2.05, 0.289), (0.044, 0.064 if mujer else 0.056, 0.028), iris, "head", sim=True)
-    e.elip((-0.118, 2.05, 0.304), (0.025, 0.040, 0.020), NEGRO, "head", sim=True)
-    for s in (-1, 1):
-        e.elip((s * 0.118 + 0.016, 2.083, 0.317), 0.014, 0xFFFFFF, "head")
-    b = f.pieza("piel", k=0.006)
-    if not barba:
-        b.tubo([(-0.055, 1.935, 0.280), (0, 1.918, 0.289), (0.055, 1.935, 0.280)], [0.010, 0.014, 0.010], 0xB0545E if mujer else 0x8A4A3A, "head")
-    b.elip((-0.190, 1.970, 0.246), (0.042, 0.024, 0.02), 0xF0A090, "head", sim=True)
+    cin = M.cint + (0.062 if not barba else 0.045)
+    c.toro((0, 1.03, 0.0 if not barba else 0.03), cin, 0.042, 0x5A3A24, "pecho")
+    C.cara(f, M, piel, iris, pelo, barba)
     h = f.pieza("pelo", k=0.05, relieve="pelaje", amp=0.012, e=0.95)
-    g = 0.018 if mujer else 0.028
-    h.tubo([(-0.190, 2.150, 0.268), (-0.075, 2.165, 0.300)], [g * 0.8, g], tono(pelo, 0.75), "head", sim=True, k=0.005)
     if not casco:
         h.caja((0, 2.17, -0.07), (0.67, 0.52, 0.55), pelo, "head", rd=0.24)
         h.caja((0, 1.97, 0.27), (0.48, 0.50, 0.36), pelo, "head", rd=0.16, resta=True, k=0.05)
@@ -84,11 +66,13 @@ def persona(n, piel, ropa, piernas, pelo, tunica=False, largo=False, barba=False
         w = f.pieza("pelo", k=0.05, relieve="pelaje", amp=0.014)
         w.tubo([(-0.27, 2.02, 0.10), (-0.21, 1.87, 0.22), (0, 1.80, 0.27)], [0.05, 0.085, 0.11], pelo, "head", sim=True)
         w.tubo([(0, 1.84, 0.25), (0, 1.64, 0.29), (0, 1.46, 0.27)], [0.14, 0.11, 0.03], pelo, "head")
-        w.tubo([(0, 1.945, 0.325), (-0.10, 1.935, 0.310), (-0.19, 1.965, 0.255)], [0.034, 0.036, 0.012], tono(pelo, 1.12), "head", sim=True)
+        w.tubo([(0, 1.945, 0.330), (-0.10, 1.935, 0.315), (-0.19, 1.965, 0.260)], [0.034, 0.036, 0.012], tono(pelo, 1.12), "head", sim=True)
+    f.extra["mano"] = [0, -0.095, 0.03]  # desde la muñeca
+    f.extra["abre"] = 0.10 if tunica or barba else 0.07
     if capa:
         f.extra["capa"] = [0.62, 1.10, 1.66, -0.27]
     o = f.pieza("metal", k=0.01)
-    o.caja((0, 1.03, 0.285 if not barba else 0.325), (0.12, 0.10, 0.04), D, "pecho", rd=0.02)
+    o.caja((0, 1.03, cin + 0.035 if not barba else 0.345), (0.12, 0.10, 0.04), D, "pecho", rd=0.02)
     return f, o, h
 
 

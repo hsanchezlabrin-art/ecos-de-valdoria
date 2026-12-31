@@ -34,6 +34,11 @@ function carvedHouse(id, h, wall, kind) {
     c.position.set(h.x, heightAt(h.x, h.z), h.z);
     c.rotation.y = h.rot;
     c.scale.set(h.w / 5, 1, h.d / 4.5);
+    // Una de cada dos chimeneas humea
+    if (V.Humo && id.startsWith('obj_casa') && (Math.round(h.x * 3 + h.z * 5) & 1)) {
+      const lx = 1.3 * (h.w / 5), lz = -0.63 * (h.d / 4.5), s = Math.sin(h.rot), k = Math.cos(h.rot);
+      V.Humo.column({ x: h.x + lx * k + lz * s, y: c.position.y + (id === 'obj_casa' ? 5.45 : 6.45), z: h.z - lx * s + lz * k, r: 0.24, h: 7.5, dens: 0.6 });
+    }
   }
   return c;
 }
@@ -267,6 +272,7 @@ function campfire(scene, x, z, big = false) {
   light.position.y = 1.4;
   g.add(light);
   scene.add(g);
+  if (V.Humo && logs) V.Humo.column({ x, y: y + 1.0, z, r: big ? 0.42 : 0.3, h: big ? 8 : 6, dens: 0.34, color: 0xe6e2dc });
   return { light, flame, base: light.intensity };
 }
 
@@ -580,7 +586,12 @@ function buildZones(scene) {
       g.add(steam);
     } else g.add(ringM, steam);
     scene.add(g);
-    anim.geysers.push({ steam, phase: gz.x });
+    const gey = { steam, phase: gz.x };
+    if (V.Humo && mouth) {
+      steam.visible = false; // lo reemplaza el vapor con volumen
+      V.Humo.column({ x: gz.x, y: gz.y + 0.4, z: gz.z, r: 0.6, h: 9, dens: 0.95, color: 0xffffff, fuerza: () => { const k = (Math.sin(V.G.time * 1.3 + gey.phase) + 1) / 2; return 0.15 + k * k * 0.85; } });
+    }
+    anim.geysers.push(gey);
   }
 
   // Islas Flotantes: nubes, islotes flotantes y puentes de arcoíris

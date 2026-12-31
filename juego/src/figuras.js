@@ -71,7 +71,21 @@
   function attach(f, tries = 0) {
     fetchFigure(f.id).then((src) => {
       const inv = f.data.h.map((h) => new THREE.Matrix4().makeTranslation(-h[2][0], -h[2][1], -h[2][2]));
-      const sk = new THREE.Skeleton(f.bones, inv);
+      // La falda se mueve como tela: sus vértices pasan del hueso «falda» a un anillo de tiras simuladas
+      const fi = f.data.h.findIndex((h) => h[0] === 'falda');
+      let bones = f.bones;
+      if (fi >= 0 && f.B.lPie && V.Tela) {
+        const T = { c: { x: 0, z: 0 }, top: 0.93, bot: 0.04, r0: 0.30, r1: 0.43 }, base = f.bones.length;
+        const e = V.Tela.strands(f.B.rig, new THREE.Matrix4(), { ...T, legs: [[f.B.lLeg, f.B.lPie, f.B.lTob || f.B.lPie], [f.B.rLeg, f.B.rPie, f.B.rTob || f.B.rPie]], root: f.root });
+        bones = [...f.bones, ...e.bones];
+        inv.push(...e.inv);
+        if (!src.falda) {
+          src.falda = true;
+          const is = (ix, w) => { let v = 0; for (let k = 0; k < 4; k++) if (ix[k] === fi) v += w[k]; return v; };
+          for (const l of [src.cerca, src.lejos]) for (const q of l) V.Tela.weigh(q.geo, is, T.c, T.top, T.bot, base);
+        }
+      }
+      const sk = new THREE.Skeleton(bones, inv);
       const ray = boxRaycast(src.box);
       const id = new THREE.Matrix4();
       for (const lvl of ['cerca', 'lejos']) {
@@ -225,7 +239,7 @@
 
   // ---------- Movimiento: marcha, ataque y todo lo que cuelga (colas, orejas, bocas, alas) ----------
   const { sin, cos, abs, max } = Math;
-  function anima(m, t, walk, swing) {
+  function anima(m, t, walk, swing, atk = 0) {
     const f = m.fig, B = f.B, s = f.seed;
     t += 0;
     const rx = (n, v) => B[n] && (B[n].rotation.x = v);
@@ -234,20 +248,43 @@
     const both = (n, fn) => { if (B[n + 'L']) { fn(B[n + 'L'], 1); fn(B[n + 'R'], -1); } };
     const br = sin(t * 2.1 + s);
     if (m.kind === 'hum') {
-      const heavy = m.height > 5 ? 0.7 : 1, w = t * 9 * heavy, a = sin(w) * 0.72 * walk;
-      B.lLeg.rotation.x = a;
-      B.rLeg.rotation.x = -a;
-      rx('lPie', max(0, -cos(w)) * 0.95 * walk);
-      rx('rPie', max(0, cos(w)) * 0.95 * walk);
-      B.pecho.rotation.set(0.07 * walk + swing * 0.22, sin(w) * 0.10 * walk - swing * 0.35, sin(w) * 0.03 * walk);
+      // Movimiento capturado a personas (V.Captura), con respiración y mirada encima
+      const K = V.Captura, dt = m.lastT == null ? 0 : Math.min(0.1, max(0, t - m.lastT));
+      m.lastT = t;
+      const hip = B.lLeg.userData.at[1], S = f.rig.scale.y || 1, v = K.speed(m, dt) / S;
+      const run = v < 0.3 ? 0 : Math.min(1, max(0, (v - 2.6) / 1.6)), R = walk * run, W = walk * (1 - run);
+      m.paso = (m.paso || s) + dt * Math.min(1.8, max(0.55, v / ((run > 0.5 ? 3.08 : 1.97) * hip))) * (m.height > 5 ? 0.8 : 1);
+      for (const n of ['lArm', 'rArm', 'lAnte', 'rAnte', 'lMano', 'rMano', 'lLeg', 'rLeg', 'lPie', 'rPie', 'lTob', 'rTob']) if (B[n]) B[n].rotation.set(0, 0, 0);
+      B.pecho.rotation.set(0, 0, 0);
+      B.head.rotation.set(0, 0, 0);
+      let h = K.pose(B, 'parado', t * 0.5 + s, 0.75);
+      if (W > 0.01) h += (K.pose(B, 'caminar', m.paso, W) - h) * W;
+      if (R > 0.01) h += (K.pose(B, 'correr', m.paso, R) - h) * R;
+      const g = m.gesto;
+      if (g) { // saludo, recoger algo…: solo quieto
+        const c = K.info(g.id), T = c.n / c.fps / g.ritmo, u = t - g.t0;
+        if (u > T || u < 0 || walk > 0.3 || swing > 0) m.gesto = null;
+        else { const w = Math.min(1, u / 0.35, (T - u) / 0.45); h += (K.pose(B, g.id, u * g.ritmo, w) - h) * w; }
+      }
+      const bow = m.weaponType === 'bow', staff = m.weaponType === 'staff';
+      if (swing > 0 && atk > 0 && !bow && !staff) {
+        if (atk > (m.atkPrev || 0)) m.golpeN = ((m.golpeN || 0) + 1) % 2;
+        const id = m.weaponType ? (m.golpeN ? 'corte' : 'tajo') : 'golpe', c = K.info(id), w = Math.min(1, (1 - atk) * 6, atk * 5);
+        h += (K.pose(B, id, (1 - atk) * (c.n / c.fps), w) - h) * w;
+      } else if (swing > 0) {
+        B.pecho.rotation.set(B.pecho.rotation.x + swing * 0.22, -swing * 0.35, 0);
+        B.lArm.rotation.set(bow ? -swing * 1.5 : B.lArm.rotation.x, 0, -0.06);
+        B.rArm.rotation.set(-swing * (bow ? 1.4 : 1.7), 0, 0.06);
+        if (bow) rx('lAnte', 0);
+        rx('rAnte', -0.75 * (1 - swing));
+      }
+      m.atkPrev = atk;
+      for (const n of ['lArm', 'rArm']) B[n].rotation.z += (n === 'lArm' ? -1 : 1) * (f.data.abre || 0.06); // manga y cuerpo anchos
       B.pecho.scale.setScalar(1 + br * 0.010);
-      B.head.rotation.set(-0.05 * walk - swing * 0.12, sin(t * 0.7 + s) * 0.16 * (1 - walk) + swing * 0.25, br * 0.02);
-      const bow = m.weaponType === 'bow' && swing > 0;
-      B.lArm.rotation.set(bow ? -swing * 1.5 : -a * 0.8, 0, -0.06 - br * 0.02);
-      B.rArm.rotation.set(bow ? -swing * 1.4 : swing > 0 ? -swing * (m.weaponType === 'staff' ? 1.7 : 2.2) : a * 0.8, 0, 0.06 + br * 0.02);
-      rx('lAnte', bow ? 0 : -0.18 - 0.55 * walk * (0.6 + 0.4 * sin(w)));
-      rx('rAnte', swing > 0 ? -0.75 * (1 - swing) : -0.18 - 0.55 * walk * (0.6 - 0.4 * sin(w)));
-      m.rig.position.y = abs(sin(w)) * 0.06 * walk + br * 0.008;
+      const mira = (1 - walk) * (swing > 0 || g ? 0.2 : 1);
+      B.head.rotation.y += sin(t * 0.7 + s) * 0.16 * mira;
+      B.head.rotation.z += br * 0.02;
+      m.rig.position.y = (h - 1) * hip * S;
     } else if (m.kind === 'quad') {
       const w = t * 10, a = 0.62 * walk;
       const L = [['pataDL', 'rodDL', 0], ['pataDR', 'rodDR', Math.PI], ['pataTL', 'rodTL', Math.PI], ['pataTR', 'rodTR', 0]];
@@ -322,5 +359,10 @@
     if (m.kind === 'hum') both('ala', (b, g) => (b.rotation.y = g * (0.12 + 0.12 * sin(t * 1.8 + s) + swing * 0.3)));
   }
 
-  V.Figuras = { build, solid, instanced, on, update, anima, material, preload: fetchFigure, live };
+  // Hace un gesto capturado: 'saludo' (levanta el brazo) o 'recoger' (se agacha y alza algo)
+  function gesto(m, id, ritmo = 1) {
+    if (m && m.fig && m.kind === 'hum' && !m.gesto && V.Captura) m.gesto = { id, ritmo, t0: m.lastT || 0 };
+  }
+
+  V.Figuras = { gesto, build, solid, instanced, on, update, anima, material, preload: fetchFigure, live };
 })();

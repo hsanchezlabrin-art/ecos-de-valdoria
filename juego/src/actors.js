@@ -38,6 +38,16 @@
     staff: { clip: 'atk_staff', range: [0.1, 1.3], time: 0.9 },
     bow: { clip: 'atk_bow', range: [2.0, 4.3], time: 1.0, aim: -1.1 },
   };
+  // Con el aspecto nuevo, los golpes de espada, dagas y lanza son capturas de una persona real
+  // (V.Captura) y se van alternando; el arco y el báculo conservan los suyos.
+  const REAL = {
+    tajo: { clip: 'tajo', range: [0.1, 1.27], time: 0.72 },
+    corte: { clip: 'corte', range: [0.05, 1.2], time: 0.68 },
+    estocada: { clip: 'estocada', range: [0, 1.1], time: 0.7 },
+  };
+  const REAL_OF = { espada: ['tajo', 'corte', 'estocada'], sword: ['tajo', 'corte'], dagger: ['corte', 'dagger'], spear: ['estocada', 'tajo'] };
+  const WIDE = { oso: 0.22, gnomo: 0.18, lagarto: 0.1, hada: 0.12 }; // brazos más abiertos en las razas anchas
+  const ALL_ATTACKS = [...Object.values(ATTACKS), ...Object.values(REAL)];
   const ATTACK_OF_SHAPE = {
     sword: 'sword', club: 'sword', hammer: 'sword', mace: 'sword', hammer2h: 'sword',
     dual: 'dagger', daggers: 'dagger',
@@ -340,7 +350,16 @@
     }
     // Las propias del personaje (si las trae) tienen prioridad
     for (const clip of gltf.animations) if (['idle', 'walk', 'die'].includes(clip.name)) clips[clip.name] = fitClip(clip, 1, rest, OWN_BONES.has(race));
-    for (const def of Object.values(ATTACKS)) if (clips[def.clip]) clips[def.clip] = subclip(clips[def.clip], def.range[0], def.range[1]);
+    if (V.Captura && !/[?&]clasico\b/.test(location.search)) {
+      const c = V.Captura.heroClips(gltf.scene, ['caminar', 'correr', 'tajo', 'corte', 'estocada'], WIDE[race] || 0);
+      if (c.correr) {
+        clips.trot = clips.walk;
+        clips.walk = c.caminar;
+        clips.run = c.correr;
+        for (const k of ['tajo', 'corte', 'estocada']) clips[k] = c[k];
+      }
+    }
+    for (const def of ALL_ATTACKS) if (clips[def.clip]) clips[def.clip] = subclip(clips[def.clip], def.range[0], def.range[1]);
     if (clips.celebrate) clips.celebrate = subclip(clips.celebrate, CELEBRATE[0], CELEBRATE[1]);
     return { gltf, scale: HEIGHT / h, clips, body };
   }
@@ -564,7 +583,7 @@
       const act = mixer.clipAction(clip);
       act.play();
       act.setEffectiveWeight(name === 'idle' ? 1 : 0);
-      if (name.startsWith('atk_') || name === 'die' || name === 'celebrate') {
+      if (name.startsWith('atk_') || REAL[name] || name === 'die' || name === 'celebrate') {
         act.setLoop(THREE.LoopOnce, 1);
         act.clampWhenFinished = true;
       }
@@ -741,6 +760,7 @@
     if (asset.meshes.some((src) => src.skeleton.bones.some((b) => !idx.has(b.name)))) return false;
     const gi = GRADE_IDX[item.grade] || 0;
     const metal = gi >= 2 && item.armorType !== 'CLOTH_ROBE' && item.armorType !== 'SACRED_ROBE';
+    const robe = item.armorType === 'CLOTH_ROBE' && V.Tela && V.Pbr && V.Pbr.sets ? robeSkirt(m, body, asset, idx) : null;
     for (const src of asset.meshes) {
       const ud = (src.material && src.material.userData) || {};
       let mat;
@@ -754,7 +774,15 @@
       sm.raycast = () => {};
       body.parent.add(sm); // bajo el mismo nodo que el cuerpo: así comparten la escala del esqueleto
       const names = src.skeleton.bones.map((b) => b.name);
-      sm.bind(new THREE.Skeleton(names.map((nm) => body.skeleton.bones[idx.get(nm)]), names.map((nm) => body.skeleton.boneInverses[idx.get(nm)].clone())), body.bindMatrix);
+      const bones = names.map((nm) => body.skeleton.bones[idx.get(nm)]), inv = names.map((nm) => body.skeleton.boneInverses[idx.get(nm)].clone());
+      if (robe) {
+        const low = new Set(['Hips', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'].map((nm) => names.indexOf(nm)));
+        const is = (ix, w) => { let v = 0; for (let k = 0; k < 4; k++) if (low.has(ix[k])) v += w[k]; return v; };
+        V.Tela.weigh(sm.geometry, is, robe.T.c, robe.T.top, robe.T.bot, names.length);
+        bones.push(...robe.e.bones);
+        inv.push(...robe.e.inv.map((x) => x.clone()));
+      }
+      sm.bind(new THREE.Skeleton(bones, inv), body.bindMatrix);
       m.armorParts.push(sm);
       if (item.grade === 'arcoiris' && !ud.colores) m.armorRainbow.push(mat);
     }
@@ -762,7 +790,34 @@
     return true;
   }
 
+  // La falda de la túnica cuelga de la cadera como tela simulada (V.Tela.strands)
+  function robeSkirt(m, body, asset, idx) {
+    const B = body.skeleton.bones, at = (n) => new THREE.Vector3().setFromMatrixPosition(body.skeleton.boneInverses[idx.get(n)].clone().invert());
+    if (!idx.has('Hips') || !idx.has('LeftFoot') || !idx.has('RightFoot')) return null;
+    const hip = at('Hips'), box = new THREE.Box3();
+    for (const s of asset.meshes) { if (!s.geometry.boundingBox) s.geometry.computeBoundingBox(); box.union(s.geometry.boundingBox); }
+    const T = { c: { x: hip.x, z: hip.z }, top: hip.y, bot: box.min.y, r0: 0, r1: 0 }, v = new THREE.Vector3(), len = T.top - T.bot;
+    if (len < 0.05) return null;
+    for (const s of asset.meshes) {
+      const p = s.geometry.attributes.position;
+      for (let i = 0; i < p.count; i += 3) {
+        v.fromBufferAttribute(p, i);
+        const r = Math.hypot(v.x - hip.x, v.z - hip.z);
+        if (v.y < T.bot + len * 0.12) T.r1 = Math.max(T.r1, r);
+        else if (Math.abs(v.y - T.top) < len * 0.12 && r < len * 1.4) T.r0 = Math.max(T.r0, r * 0.9);
+      }
+    }
+    const leg = (s) => [B[idx.get(s + 'UpLeg')], B[idx.get(s + 'Leg')], B[idx.get(s + 'Foot')]];
+    const e = V.Tela.strands(B[idx.get('Hips')], body.skeleton.boneInverses[idx.get('Hips')].clone(), { ...T, legs: [leg('Left'), leg('Right')], root: m.root, k: m.rig.scale.y * 0.9 });
+    m.robe = e.skirt;
+    return { T, e };
+  }
+
   function setArmorSkinned(m, item) {
+    if (m.robe) {
+      V.Tela.drop(m.robe);
+      m.robe = null;
+    }
     // Las piezas anteriores se quitan y se libera su memoria de video (geometría y material propios)
     for (const g of m.armorParts) {
       if (g.parent) g.parent.remove(g);
@@ -896,7 +951,13 @@
   }
 
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
-  const attackFor = (m) => ATTACKS[ATTACK_OF_SHAPE[m.weaponShape] || 'sword'];
+  const attackFor = (m) => {
+    const k = ATTACK_OF_SHAPE[m.weaponShape] || 'sword', l = m.actions.tajo && REAL_OF[m.weaponShape === 'sword' ? 'espada' : k];
+    if (!l) return ATTACKS[k];
+    if (m.forceAtk) return REAL[m.forceAtk]; // página de muestra
+    const n = l[(m.hitN = (m.hitN || 0) + 1) % l.length];
+    return REAL[n] || ATTACKS[n];
+  };
 
   // Festejo (al subir de nivel): se corta si el personaje se mueve o ataca
   function celebrate(m) {
@@ -947,10 +1008,22 @@
     if (A.sit) A.sit.setEffectiveWeight(sit * rest);
     if (A.idle) A.idle.setEffectiveWeight((1 - sit) * (1 - moving) * rest);
     if (A.walk) {
-      A.walk.setEffectiveWeight((1 - sit) * moving * rest);
-      A.walk.timeScale = swim > 0.01 ? 0.6 : 1;
+      const w = (1 - sit) * moving * rest;
+      if (A.run) {
+        // Caminar o correr según lo que avanza de verdad; el paso se ajusta para que los pies no patinen
+        const leg = m.hipY || 0.95, v = V.Captura.speed(m, dt) / (m.rig.scale.y || 1), k = v / leg; // k: largos de pierna por segundo
+        const r = v < 0.3 ? 1 : Math.min(1, Math.max(0, (k - 2.3) / 0.8));
+        A.walk.setEffectiveWeight(w * (1 - r));
+        A.run.setEffectiveWeight(w * r);
+        A.walk.timeScale = Math.min(1.4, Math.max(0.6, k / 1.97));
+        A.run.timeScale = swim > 0.01 ? 0.55 : v < 0.3 ? 1 : Math.min(1.45, Math.max(0.8, k / 3.08));
+        if (A.trot) A.trot.setEffectiveWeight(0);
+      } else {
+        A.walk.setEffectiveWeight(w);
+        A.walk.timeScale = swim > 0.01 ? 0.6 : 1;
+      }
     }
-    for (const d of Object.values(ATTACKS)) if (A[d.clip]) A[d.clip].setEffectiveWeight(def === d ? wa : 0);
+    for (const d of ALL_ATTACKS) if (A[d.clip]) A[d.clip].setEffectiveWeight(def === d ? wa : 0);
     if (A.celebrate) A.celebrate.setEffectiveWeight(wc);
     if (A.die) A.die.setEffectiveWeight(0);
     m.scene.rotation.y = (def && def.aim ? def.aim : 0) * Math.min(1, wa * 1.2);
