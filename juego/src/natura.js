@@ -247,7 +247,7 @@
   }
 
   // Material de hojas: viento, luz que las atraviesa y color que cambia de la base a la punta
-  function leafMaterial({ dark, light, warm, sway = 1, reveal = true, snow = 0, tex = 'ramo' }) {
+  function leafMaterial({ dark, light, warm, sway = 1, snow = 0, tex = 'ramo' }) {
     const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     const wind = `
       { float ph = dot(instanceMatrix[3].xz, vec2(0.31, 0.47)); vec3 wq = (instanceMatrix * vec4(transformed, 1.0)).xyz; float sc = length(instanceMatrix[0].xyz);
@@ -257,22 +257,22 @@
         transformed += normal * sin(uTime * 5.0 + aux.y * 40.0 + wq.x) * 0.018 * step(0.0, aux.y);
         #endif
       }`;
-    return V.Pbr.craft(m, `hoja${sway}${reveal}${snow}${tex}`, (sh) => {
+    return V.Pbr.craft(m, `hoja${sway}_${snow}${tex}`, (sh) => {
       Object.assign(sh.uniforms, V.Pbr.shared, { uA: { value: new THREE.Color(dark) }, uB: { value: new THREE.Color(light) }, uW: { value: new THREE.Color(warm) }, tS: { value: V.Pbr.sets[tex].color }, tC: { value: V.Pbr.sets.hojas.color } });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec2 aux; varying vec2 vAux; varying vec3 vWP; varying vec3 vWN; varying float vTr; varying vec2 vHoja; varying vec3 vLP; uniform float uTime;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>\nvAux = aux; vHoja = uv; vLP = position * length(instanceMatrix[0].xyz) * 0.42; vTr = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9, 78.2))) * 437.5);\n${wind}\n${V.Pbr.WORLD_VS}`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vAux; varying vec3 vWP; varying vec3 vWN; varying float vTr; varying vec2 vHoja; varying vec3 vLP; uniform sampler2D tS, tC; uniform vec3 uA, uB, uW, uSunDir, uSunCol, uFocus;')
+        .replace('#include <common>', '#include <common>\nvarying vec2 vAux; varying vec3 vWP; varying vec3 vWN; varying float vTr; varying vec2 vHoja; varying vec3 vLP; uniform sampler2D tS, tC; uniform vec3 uA, uB, uW, uSunDir, uSunCol;')
         .replace(
           '#include <color_fragment>',
           `float core = step(vAux.y, -0.5);
           // De lejos la textura se promedia y las hojas se perderían: se baja el corte para que la copa no adelgace
-          vec4 hj = texture2D(tS, vHoja, -0.8); vec2 hx = dFdx(vHoja) * 512.0, hy = dFdy(vHoja) * 512.0; float hl = 0.5 * log2(max(max(dot(hx, hx), dot(hy, hy)), 1.0));
+          vec4 hj = texture2D(tS, vHoja, -0.3); vec2 hx = dFdx(vHoja) * 512.0, hy = dFdy(vHoja) * 512.0; float hl = 0.5 * log2(max(max(dot(hx, hx), dot(hy, hy)), 1.0));
           if (core < 0.5 && hj.a < mix(0.5, 0.33, clamp(hl * 0.25, 0.0, 1.0))) discard;
-          ${reveal ? V.Pbr.REVEAL : ''}
           vec3 an = abs(vWN), lx = dFdx(vLP), ly = dFdy(vLP); vec4 hc = an.y > an.x && an.y > an.z ? textureGrad(tC, vLP.xz, lx.xz, ly.xz) : an.x > an.z ? textureGrad(tC, vLP.zy, lx.zy, ly.zy) : textureGrad(tC, vLP.xy, lx.xy, ly.xy); vec3 lc = mix(uA, uB, clamp(vAux.x * 1.05 - 0.05 + (vAux.y - 0.5) * 0.35 * (1.0 - core), 0.0, 1.0)); lc = mix(lc, uW, (0.10 + vTr * 0.35) * smoothstep(0.55, 1.0, vAux.y)); lc *= 0.92 + vTr * 0.2;
           lc *= 0.86 + 0.30 * vAux.y; diffuseColor.rgb = mix(lc * hj.rgb * 2.05, uA * hc.rgb * 2.2, core);
+          ${snow ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.74, 0.74), 0.62 * core);' : ''}
           ${snow ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.94, 0.99), smoothstep(0.42, 0.72, vWN.y * 0.6 + vAux.x * 0.35 + (vAux.y - 0.5) * 0.3) * (1.0 - core));' : ''}`
         )
         // La normal es la del racimo: no se voltea en la cara de atrás
@@ -391,9 +391,23 @@
   // Un campo reparte copias de una misma planta en grupos por distancia (cerca, medio, lejos) y solo
   // manda a dibujar las que caen a la vista. lods: [{ hasta, piezas: [[geometría, material]] }]
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = v3(), _s = v3(), _c = new THREE.Color();
+  // Árbol que tapa al personaje: se desvanece entero y parejo. Primero se dibuja solo su profundidad
+  // y después el color, así no se ven las hojas de atrás a través de las de adelante.
+  const VEIL = 24, VEIL_MIN = 0.3;
+  const veiled = (mat, color) => {
+    const m = mat.clone(), key = mat.customProgramCacheKey(), make = mat.onBeforeCompile;
+    Object.assign(m, { defines: { ...mat.defines }, transparent: true, depthWrite: !color, colorWrite: color });
+    m.customProgramCacheKey = () => `${key}velo`;
+    m.onBeforeCompile = (sh, r) => {
+      make(sh, r);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aVeil; varying float vVeil;').replace('#include <begin_vertex>', 'vVeil = aVeil;\n#include <begin_vertex>');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vVeil;').replace('#include <output_fragment>', '#include <output_fragment>\ngl_FragColor.a = vVeil;');
+    };
+    return m;
+  };
   class Field {
-    constructor(root, { lods, tint = false, cast = null, far = 1e9, radius = 3, name = '' }) {
-      Object.assign(this, { root, lods, tint, cast, far, radius, name, items: [], cap: 0, meshes: [] });
+    constructor(root, { lods, tint = false, cast = null, far = 1e9, radius = 3, name = '', veil = null }) {
+      Object.assign(this, { root, lods, tint, cast, far, radius, name, veil, fading: [], items: [], cap: 0, meshes: [] });
     }
     // items: { x, y, z, s, rot, c, sx, sy, sz, rx, rz }
     set(items) {
@@ -433,7 +447,7 @@
       for (let i = 0; i < I.length; i++) {
         const t = I[i], dx = t.x - cam.x, dz = t.z - cam.z, d = Math.hypot(dx, dz), R = this.radius * t.s;
         if (this.cast && d < shadowR + R) this.put(L, cnt, i);
-        if (d > far + R) continue;
+        if (d > far + R || t.v < 1) continue;
         let out = false;
         if (d > R + 4) for (const p of planes) if (p.normal.x * t.x + p.normal.y * (t.y + R * 0.6) + p.normal.z * t.z + p.constant < -R) { out = true; break; }
         if (out) continue;
@@ -442,6 +456,59 @@
         this.put(k, cnt, i);
       }
       this.meshes.forEach((l, k) => { for (const im of l) { im.count = cnt[k]; im.visible = cnt[k] > 0; if (cnt[k]) { im.instanceMatrix.needsUpdate = true; im.instanceMatrix.updateRange.count = cnt[k] * 16; if (im.instanceColor) im.instanceColor.needsUpdate = true; } } });
+    }
+    // ¿Queda este árbol entre la cámara y el personaje? Se prueba la copa (elipsoide) y el tronco
+    blocks(t, cam, foc, L) {
+      const { r, lo, hi } = this.veil, s = t.s, cy = t.y + (lo + hi) * 0.5 * s, rh = r * s, rv = (hi - lo) * 0.5 * s;
+      const ax = foc.x - cam.x, ay = foc.y - cam.y, az = foc.z - cam.z, n = Math.ceil(L / 0.7);
+      for (let i = 0; i <= n; i++) {
+        const u = (i / n) * Math.max(0, 1 - 1.2 / L), x = cam.x + ax * u - t.x, y = cam.y + ay * u, z = cam.z + az * u - t.z, h = x * x + z * z;
+        const e = Math.max(0, 1.8 - u * L * 0.45), a = rh + e, b = rv + e; // junto a la cámara, con más margen
+        if (h / (a * a) + ((y - cy) * (y - cy)) / (b * b) < 1) return true;
+        if (y > t.y && y < cy && h < 0.45 * s * s) return true;
+      }
+      return false;
+    }
+    // Avanza el desvanecido; dice si algún árbol pasó de un grupo a otro
+    fade(cam, foc, dt) {
+      const L = Math.max(1.3, cam.distanceTo(foc)), lim = L + this.veil.r * 2.2, was = this.fading.length;
+      let change = false;
+      this.fading.length = 0;
+      for (let i = 0; i < this.items.length; i++) {
+        const t = this.items[i], dx = t.x - cam.x, dz = t.z - cam.z, near = dx * dx + dz * dz < lim * lim;
+        if (!near && !(t.v < 1)) continue;
+        const v = t.v === undefined ? 1 : t.v, to = near && this.blocks(t, cam, foc, L) ? VEIL_MIN : 1;
+        t.v = to > v ? Math.min(to, v + dt * 2.6) : Math.max(to, v - dt * 3.6);
+        if (t.v < 1 && this.fading.length >= VEIL) t.v = 1;
+        if ((t.v < 1) !== (v < 1)) change = true;
+        if (t.v < 1) this.fading.push(i);
+      }
+      if (!was && !this.fading.length) return change;
+      if (!this.ghosts) {
+        const at = (this.veilAt = new THREE.InstancedBufferAttribute(new Float32Array(VEIL), 1));
+        this.ghosts = [];
+        for (const [g, mat] of this.lods[0].piezas) {
+          const geo = new THREE.BufferGeometry();
+          geo.setIndex(g.index);
+          for (const k in g.attributes) geo.setAttribute(k, g.attributes[k]);
+          geo.setAttribute('aVeil', at);
+          for (const color of [false, true]) {
+            const im = new THREE.InstancedMesh(geo, veiled(mat, color), VEIL);
+            Object.assign(im, { frustumCulled: false, castShadow: false, receiveShadow: true, renderOrder: color ? 3 : 2, name: 'velo' });
+            im.raycast = () => {};
+            this.root.add(im);
+            this.ghosts.push(im);
+          }
+        }
+      }
+      this.fading.forEach((i, o) => {
+        const a = this.mx.subarray(i * 16, i * 16 + 16), v = this.items[i].v;
+        this.veilAt.array[o] = v;
+        for (const im of this.ghosts) im.instanceMatrix.array.set(a, o * 16);
+      });
+      this.veilAt.needsUpdate = true;
+      for (const im of this.ghosts) { im.count = this.fading.length; im.visible = im.count > 0; im.instanceMatrix.needsUpdate = true; }
+      return change;
     }
     put(k, cnt, i) {
       const o = cnt[k]++;
@@ -482,14 +549,14 @@
       return f;
     };
     const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), leafSh = leafShadow();
-    const bark = (color, reveal, set = 'corteza', top = 'musgo', topColor = 0x6b8c3e) => P.surface({ set, scale: 0.42, bump: 0.9, color, top, topColor, topFrom: top === 'nieve' ? 0.30 : 0.40, reveal });
-    const barkG = bark(0xcabca8, true), barkR = bark(0xb8a48e, true), barkP = bark(0xc0a48e, true, 'pino'), barkS = bark(0xa8988a, true, 'pino', 'nieve', 0xe8f0fa), barkD = bark(0x9a9088, false), barkPalm = bark(0xe0c8a0, false, 'palmera');
+    const bark = (color, set = 'corteza', top = 'musgo', topColor = 0x6b8c3e) => P.surface({ set, scale: 0.42, bump: 0.9, color, top, topColor, topFrom: top === 'nieve' ? 0.30 : 0.40 });
+    const barkG = bark(0xcabca8), barkR = bark(0xb8a48e), barkP = bark(0xc0a48e, 'pino'), barkS = bark(0xa8988a, 'pino', 'nieve', 0xe8f0fa), barkD = bark(0x9a9088), barkPalm = bark(0xe0c8a0, 'palmera');
     const L = {
       coloso: leafMaterial({ dark: 0x3f7030, light: 0x9acb48, warm: 0xe0cc58 }),
       roble: leafMaterial({ dark: 0x4a7a30, light: 0xa4cc50, warm: 0xe8c850, sway: 1.6 }),
       pino: leafMaterial({ dark: 0x23502e, light: 0x5e9a4a, warm: 0x8ab858, tex: 'aguja' }),
       nevado: leafMaterial({ dark: 0x2c5648, light: 0x7aa890, warm: 0xc8dce0, snow: 1, tex: 'aguja' }),
-      palma: leafMaterial({ dark: 0x3a7a30, light: 0x8cc848, warm: 0xc8d060, reveal: false, tex: 'fronda' }),
+      palma: leafMaterial({ dark: 0x3a7a30, light: 0x8cc848, warm: 0xc8d060, tex: 'fronda' }),
     };
     // Árboles: tres variantes de cada uno, con hojas de verdad de cerca y copas simples de lejos
     const trees = (name, items, gen, wood, leaf, n, near, mid, radius) => {
@@ -497,18 +564,21 @@
         const list = items.filter((_, i) => i % n === k);
         if (!list.length) continue;
         const g = gen(31 + k * 17);
+        if (leaf) g.near.computeBoundingBox();
+        const bb = leaf && g.near.boundingBox;
         field({
           name, radius,
+          veil: bb ? { r: Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z) * 0.92, lo: bb.min.y, hi: bb.max.y } : { r: 0.5, lo: 0, hi: 4.4 },
           lods: leaf ? [{ hasta: near, piezas: [[g.wood, wood], [g.near, leaf]] }, { hasta: mid, piezas: [[g.wood, wood], [g.mid, leaf]] }, { hasta: 1e9, piezas: [[g.far, leaf], [trunkFar(g.wood), wood]] }] : [{ hasta: 1e9, piezas: [[g.wood, wood]] }],
           cast: leaf ? [[g.wood, ghost], [g.shade, ghost, leafSh]] : [[g.wood, ghost]],
         }, list);
       }
     };
-    trees('coloso', W.coloso, (s) => giantTree(s), barkG, L.coloso, 3, 26, 70, 4.5);
-    trees('roble', W.roble, (s) => giantTree(s + 300, true), barkR, L.roble, 3, 20, 55, 3);
-    trees('pino', W.pino, pine, barkP, L.pino, 2, 22, 60, 3);
-    trees('nevado', W.nevado, pine, barkS, L.nevado, 2, 22, 60, 3);
-    trees('palma', W.palma.map((t) => ({ ...t, s: t.s * 0.98 })), palm, barkPalm, L.palma, 2, 24, 65, 3);
+    trees('coloso', W.coloso, (s) => giantTree(s), barkG, L.coloso, 3, 44, 120, 4.5);
+    trees('roble', W.roble, (s) => giantTree(s + 300, true), barkR, L.roble, 3, 44, 115, 3);
+    trees('pino', W.pino, pine, barkP, L.pino, 2, 48, 120, 3);
+    trees('nevado', W.nevado, pine, barkS, L.nevado, 2, 48, 120, 3);
+    trees('palma', W.palma.map((t) => ({ ...t, s: t.s * 0.98 })), palm, barkPalm, L.palma, 2, 48, 120, 3);
     trees('seco', W.seco, deadTree, barkD, null, 3, 0, 0, 3);
 
     // Cactus barnizados por el sol
@@ -577,10 +647,10 @@
     // Plantas pequeñas que solo existen cerca del jugador: se calculan por parcelas de 16 m, siempre
     // iguales para todos, según el clima y la zona.
     const small = {
-      helecho: field({ name: 'helechos', radius: 1, far: 60, lods: [{ hasta: 1e9, piezas: [[fern(3), leafMaterial({ dark: 0x2a5a22, light: 0x8cc044, warm: 0xa8c850, sway: 6, reveal: false, tex: 'fronda' })]] }] }),
+      helecho: field({ name: 'helechos', radius: 1, far: 60, lods: [{ hasta: 1e9, piezas: [[fern(3), leafMaterial({ dark: 0x2a5a22, light: 0x8cc044, warm: 0xa8c850, sway: 6, tex: 'fronda' })]] }] }),
       flor: field({ name: 'flores', radius: 0.5, far: 42, tint: true, lods: [{ hasta: 1e9, piezas: [[flower(), soft(0.7, false)]] }] }),
       seta: field({ name: 'setas chicas', radius: 0.6, far: 46, tint: true, lods: [{ hasta: 1e9, piezas: [[big, shroomM]] }] }),
-      seco: field({ name: 'matas secas', radius: 0.8, far: 55, lods: [{ hasta: 1e9, piezas: [[fern(8), leafMaterial({ dark: 0x8a6a3a, light: 0xd0b060, warm: 0xe0c878, sway: 6, reveal: false, tex: 'fronda' })]] }] }),
+      seco: field({ name: 'matas secas', radius: 0.8, far: 55, lods: [{ hasta: 1e9, piezas: [[fern(8), leafMaterial({ dark: 0x8a6a3a, light: 0xd0b060, warm: 0xe0c878, sway: 6, tex: 'fronda' })]] }] }),
       piedra: field({ name: 'piedritas', radius: 0.5, far: 34, tint: true, lods: [{ hasta: 1e9, piezas: [[rock(9, 1), P.surface({ set: 'roca', scale: 0.6, bump: 0.6 })]] }] }),
     };
     const CELL = 16, cells = new Map(), tones = [0x5fc8ea, 0xb482f0, 0xe05a48, 0xf09a4a], petals = [0xffffff, 0xf4d84a, 0xc8a0f0, 0xf0a0b8];
@@ -626,12 +696,15 @@
     // ---------- Qué se dibuja en cada cuadro ----------
     // Se recalcula solo cuando la cámara se movió o giró de verdad, con un margen a los lados
     const cam2 = new THREE.PerspectiveCamera(), fr = new THREE.Frustum(), vp = new THREE.Matrix4(), lastP = v3(1e9, 0, 0), dir = v3(), lastD = v3();
-    const LIM = { baja: { lod: 0.35, under: 0 }, media: { lod: 0.7, under: 0.6 }, alta: { lod: 1, under: 1 }, ultra: { lod: 1.6, under: 1.25 } };
-    let lastQ = '';
+    const LIM = { baja: { lod: 0.35, tree: 0.17, under: 0 }, media: { lod: 0.7, tree: 0.38, under: 0.6 }, alta: { lod: 1, tree: 1, under: 1 }, ultra: { lod: 1.6, tree: 1.4, under: 1.25 } };
+    let lastQ = '', lastT = 0;
     function update(camera, center) {
-      const q = V.Gfx.quality, l = LIM[q], moved = gather(center);
+      const q = V.Gfx.quality, l = LIM[q], moved = gather(center), now = performance.now(), dt = Math.min(0.1, (now - lastT) / 1000);
+      lastT = now;
+      let veil = false;
+      for (const f of fields) if (f.veil && f.fade(camera.position, P.shared.uFocus.value, dt)) veil = true;
       camera.getWorldDirection(dir);
-      if (!moved && q === lastQ && camera.position.distanceToSquared(lastP) < 1.2 && dir.dot(lastD) > 0.9985) return;
+      if (!moved && !veil && q === lastQ && camera.position.distanceToSquared(lastP) < 1.2 && dir.dot(lastD) > 0.9985) return;
       lastQ = q;
       lastP.copy(camera.position);
       lastD.copy(dir);
@@ -642,7 +715,7 @@
       vp.multiplyMatrices(cam2.projectionMatrix, camera.matrixWorldInverse);
       const planes = fr.setFromProjectionMatrix(vp).planes.slice(0, 4);
       const sh = V.Gfx.preset().shadows ? V.Gfx.preset().shadowDist + 12 : -1e3, far = Math.min(V.G.viewFar || camera.far, 390);
-      for (const f of fields) f.update(camera.position, planes, { lod: l.lod, far: f.far < 1e8 ? f.far * l.under : far }, sh);
+      for (const f of fields) f.update(camera.position, planes, { lod: f.veil ? l.tree : l.lod, far: f.far < 1e8 ? f.far * l.under : far }, sh);
     }
     return { root, update, fields };
   }

@@ -261,7 +261,7 @@
     tShadow: { value: null }, // mapa de sombras del sol, para los materiales que no usan las luces de three
     uSM: { value: new THREE.Matrix4() },
     uShade: { value: 0 },
-    uFocus: { value: new THREE.Vector3(1e4, 0, 0) }, // personaje: lo que tapa la cámara se vuelve traslúcido
+    uFocus: { value: new THREE.Vector3(1e4, 0, 0) }, // personaje: los árboles que lo tapan se desvanecen (natura.js)
   };
   // Inclina la normal con la pendiente del relieve (g: pendiente por metro en el espacio de vP)
   const BUMP = `
@@ -292,12 +292,6 @@
         #endif
       #endif
     }`;
-  // Deja ver al personaje cuando una copa o un tronco queda entre él y la cámara
-  const REVEAL = `
-    { vec3 a = uFocus - cameraPosition; float L = length(a); a /= L; vec3 b = vWP - cameraPosition; float t = dot(b, a); float d = length(b - a * t);
-      float k = smoothstep(1.2 + t * 0.12, 3.0 + t * 0.12, d) + smoothstep(L - 2.2, L - 1.0, t) + (t < 0.0 ? 1.0 : 0.0); k = min(k, smoothstep(1.0, 5.0, length(b)) + 0.0 * k) ;
-      float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (k < ign * 0.98 + 0.01) discard; }`;
-
   const WORLD_VS = `
     #ifdef USE_INSTANCING
       vec4 wpp = modelMatrix * instanceMatrix * vec4(transformed, 1.0); vWN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
@@ -308,19 +302,18 @@
 
   // Superficie triplanar (rocas, troncos, edificios). La textura se pega al mundo o, con obj, al
   // propio objeto (para lo que se mueve). top: segunda superficie sobre lo que mira hacia arriba.
-  function surface({ set, scale = 0.4, bump = 1, color = 0xffffff, top = null, topColor = 0x6d9a3c, topFrom = 0.45, reveal = false, obj = false, vertexColors = false, flat = false, roughness = 1, metalness = 0, side = THREE.FrontSide, emissive = 0, emissiveIntensity = 1, tintTop = false }) {
+  function surface({ set, scale = 0.4, bump = 1, color = 0xffffff, top = null, topColor = 0x6d9a3c, topFrom = 0.45, obj = false, vertexColors = false, flat = false, roughness = 1, metalness = 0, side = THREE.FrontSide, emissive = 0, emissiveIntensity = 1, tintTop = false }) {
     const m = new THREE.MeshStandardMaterial({ color, roughness, metalness, vertexColors, flatShading: flat, side, emissive, emissiveIntensity });
-    return craft(m, ['sup', set, scale, bump, top, topFrom, reveal, obj, tintTop].join(), (sh) => {
+    return craft(m, ['sup', set, scale, bump, top, topFrom, obj, tintTop].join(), (sh) => {
       Object.assign(sh.uniforms, shared, { tC: { value: sets[set].color }, tN: { value: sets[set].relief }, uTop: { value: new THREE.Color(topColor) } });
       if (top) Object.assign(sh.uniforms, { tC2: { value: sets[top].color }, tN2: { value: sets[top].relief } });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying vec3 vTP; varying vec3 vTN; uniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${WORLD_VS}\n${obj ? 'vTP = transformed; vTN = objectNormal;' : 'vTP = vWP; vTN = vWN;'}`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying vec3 vTP; varying vec3 vTN; uniform sampler2D tC, tN${top ? ', tC2, tN2' : ''}; uniform vec3 uTop, uFocus;\n${TRI}`)
+        .replace('#include <common>', `#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying vec3 vTP; varying vec3 vTN; uniform sampler2D tC, tN${top ? ', tC2, tN2' : ''}; uniform vec3 uTop;\n${TRI}`)
         .replace('#include <normal_pars_fragment>', `#include <normal_pars_fragment>\n${BUMP}`)
         .replace(
           '#include <color_fragment>',
           `${top && tintTop ? '' : '#include <color_fragment>'}
-          ${reveal ? REVEAL : ''}
           #ifdef FLAT_SHADED
             vec3 wn = normalize(cross(dFdx(vWP), dFdy(vWP))); vec3 tn0 = normalize(cross(dFdx(vTP), dFdy(vTP)));
           #else
@@ -779,5 +772,5 @@
     });
   }
 
-  V.Pbr = { build, craft, setLevel, surface, deco, part, terrain, dressTerrain, denseGround, climate, grass, hero, dress, setEnv, shiny, softShadows, shared, paint, REVEAL, WORLD_VS, TRI, get sets() { return sets; }, get level() { return level; } };
+  V.Pbr = { build, craft, setLevel, surface, deco, part, terrain, dressTerrain, denseGround, climate, grass, hero, dress, setEnv, shiny, softShadows, shared, paint, WORLD_VS, TRI, get sets() { return sets; }, get level() { return level; } };
 })();
