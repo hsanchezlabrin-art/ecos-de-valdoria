@@ -8,6 +8,21 @@
 })(function () {
   return [
     {
+      version: '0.33.0',
+      date: '2026-12-31',
+      title: 'Un mundo con más vida: gráficos nuevos',
+      items: [
+        'Gráficos nuevos en todo el juego: luz del sol con niebla y rayos, nubes con volumen, sombras suaves, reflejos y materiales que parecen madera, piedra, tela o metal.',
+        'Los monstruos, jefes, mascotas, aldeanos y objetos están esculpidos de nuevo, con más detalle y el mismo estilo de siempre.',
+        'Los árboles tienen hojas y ramas de verdad, y cada tipo tiene su propia corteza. También hay texturas nuevas en rocas, cristales, setas, flores, casas y personajes.',
+        'Los monstruos respiran, miran a su alrededor y reaccionan a los golpes, y cada aldeano hace su oficio.',
+        'Las capas, faldas y túnicas se mueven con el viento y al correr, y los personajes caminan de forma más natural.',
+        'El agua tiene olas y hace ondas cuando caminas por ella. Las fogatas y chimeneas echan humo.',
+        'Si un árbol tapa a tu personaje, se vuelve transparente suavemente para que no te pierdas de vista.',
+        'La calidad gráfica automática se adapta a tu equipo o teléfono. Si quieres, puedes elegirla tú en Ajustes.',
+      ],
+    },
+    {
       version: '0.32.0',
       date: '2026-11-26',
       title: 'Interfaz nueva de madera y oro',
