@@ -555,7 +555,9 @@
 
   // Personaje de aldea: la figura esculpida npc_<id>, o la de bloques si no hay
   function buildNpc(def) {
-    return sculpted(`npc_${def.id}`, 'hum', def.look, def.look.scale || 1) || buildHumanoid(def.look);
+    const m = sculpted(`npc_${def.id}`, 'hum', def.look, def.look.scale || 1);
+    if (m && V.Oficios) V.Oficios.monta(m, def.id);
+    return m || buildHumanoid(def.look);
   }
 
   // Elige el modelo según la forma del monstruo
@@ -683,6 +685,7 @@
 
   function animateDeath(m, k) {
     m.dying = k > 0;
+    if (m.fig && m.fig.B.parpL && V.Vida) return V.Vida.cae(m, k);
     if (m.kind === 'hum') {
       m.rig.rotation.x = (-Math.PI / 2) * k;
       m.rig.position.y = 0.1 * m.height * k;

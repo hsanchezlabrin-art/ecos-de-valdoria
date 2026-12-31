@@ -140,7 +140,7 @@
 
   // ---------- Cámara ----------
 
-  let dustN = -1;
+  let dustN = -1, ondas;
   const look = new THREE.Vector3();
   function updateCamera(dt) {
     const c = G.cam;
@@ -163,6 +163,8 @@
       G.dense(t);
       V.Tela.update(dt, t);
       V.Humo.update(dt, scene);
+      if (ondas === undefined) ondas = V.Ondas.create(renderer, scene);
+      if (ondas && G.player) ondas.update(dt, t, Game.bathers());
       V.Figuras.update(dt, camera.position);
       // Partículas: se rehacen si cambia la calidad
       const n = V.Polvo.SIZE[V.Gfx.quality];
@@ -838,7 +840,11 @@
           n.saludoT = G.time + 25;
         }
         n.cerca = near;
-        if (!near && WORKERS.test(n.id) && G.time > (n.obraT = n.obraT || G.time + 4 + ((i * 7) % 13))) {
+        if (G.npcSel === n) {
+          if (!n.elegido) n.model.habla = G.time + 5.5; // mueve la boca mientras te atiende
+          n.elegido = true;
+        } else n.elegido = false;
+        if (!near && !n.model.oficio && WORKERS.test(n.id) && G.time > (n.obraT = n.obraT || G.time + 4 + ((i * 7) % 13))) {
           V.Figuras.gesto(n.model, 'recoger', 0.95);
           n.obraT = G.time + 14 + ((i * 5) % 11);
         }

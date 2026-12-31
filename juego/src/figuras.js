@@ -246,7 +246,7 @@
     const ry = (n, v) => B[n] && (B[n].rotation.y = v);
     const rz = (n, v) => B[n] && (B[n].rotation.z = v);
     const both = (n, fn) => { if (B[n + 'L']) { fn(B[n + 'L'], 1); fn(B[n + 'R'], -1); } };
-    const br = sin(t * 2.1 + s);
+    const br = sin(t * 2.1 + s), vivo = !!B.parpL && !!V.Vida;
     if (m.kind === 'hum') {
       // Movimiento capturado a personas (V.Captura), con respiración y mirada encima
       const K = V.Captura, dt = m.lastT == null ? 0 : Math.min(0.1, max(0, t - m.lastT));
@@ -285,6 +285,10 @@
       B.head.rotation.y += sin(t * 0.7 + s) * 0.16 * mira;
       B.head.rotation.z += br * 0.02;
       m.rig.position.y = (h - 1) * hip * S;
+      if (vivo) (B.cejas ? V.Oficios.persona : V.Vida.bicho)(m, t, walk, atk);
+    } else if (vivo && m.kind === 'quad' && B.pataTL) {
+      V.Vida.cuatro(m, t, walk, atk);
+      both('ala', (b, g) => { b.rotation.set(0, 0, g * (-0.42 + sin(t * (walk > 0.4 ? 7 : 2.2) + s) * (0.12 + 0.22 * walk) - swing * 0.6)); });
     } else if (m.kind === 'quad') {
       const w = t * 10, a = 0.62 * walk;
       const L = [['pataDL', 'rodDL', 0], ['pataDR', 'rodDR', Math.PI], ['pataTL', 'rodTL', Math.PI], ['pataTR', 'rodTR', 0]];
@@ -307,6 +311,9 @@
       }
       m.rig.position.y = abs(sin(w)) * 0.05 * walk;
       both('ala', (b, g) => { b.rotation.z = g * (-0.42 + sin(t * (walk > 0.4 ? 7 : 2.2) + s) * (0.12 + 0.22 * walk) - swing * 0.6); });
+      if (vivo) V.Vida.cara(m, t);
+    } else if (vivo) {
+      V.Vida.blando(m, t, walk, atk);
     } else {
       // Saltarines y voladores
       if (m.fly) {
@@ -357,6 +364,7 @@
     rx('copa', 0.025 * sin(t * 1.3 + s));
     if (B.halo) f.id === 'guardian' ? ry('halo', t * 0.6) : rz('halo', t * 0.15);
     if (m.kind === 'hum') both('ala', (b, g) => (b.rotation.y = g * (0.12 + 0.12 * sin(t * 1.8 + s) + swing * 0.3)));
+    if (vivo) V.Vida.remate(m, t);
   }
 
   // Hace un gesto capturado: 'saludo' (levanta el brazo) o 'recoger' (se agacha y alza algo)

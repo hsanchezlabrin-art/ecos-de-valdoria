@@ -98,6 +98,9 @@ def bota(z, M, col=0x5A3A24, vuelta=0x7A5234, alta=True):
 
 def cara(f, M, piel, iris, pelo, barba=False):
     """Cabeza con mandíbula, pómulos, cejas marcadas, párpados, nariz con aletas, labios y orejas."""
+    f.hueso("boca", "head", (0, 1.96, 0.05))
+    f.hueso("labio", "head", (0, 1.905, 0.408 if barba else 0.272))
+    f.hueso("cejas", "head", (0, 2.17, 0.28))
     p = f.pieza("piel", k=0.05, paso=0.0095)
     p.caja((0, 2.075, 0.01), (0.58, 0.55, 0.54), piel, "head", rd=0.25)
     p.elip((0, 1.905, 0.075), (0.185 if M.mujer else 0.215, 0.120, 0.195), piel, "head", k=0.07)            # mandíbula
@@ -132,7 +135,10 @@ def cara(f, M, piel, iris, pelo, barba=False):
     b.elip((-0.186, 1.968, 0.238), (0.044, 0.026, 0.018), 0xF0A090, "head", sim=True)
     h = f.pieza("pelo", k=0.012, relieve="pelaje", amp=0.005, e=1.6)
     g = 0.015 if M.mujer else 0.024
-    h.tubo([(-0.200, 2.158, 0.262), (-0.135, 2.182, 0.296), (-0.068, 2.166, 0.308)], [g * 0.6, g, g * 0.8], tono(pelo, 0.75), "head", sim=True, k=0.005)
+    h.tubo([(-0.200, 2.158, 0.262), (-0.135, 2.182, 0.296), (-0.068, 2.166, 0.308)], [g * 0.6, g, g * 0.8], tono(pelo, 0.75), "cejas", sim=True, k=0.005)
+    # Lo que se mueve al hablar y parpadear: hueco de la boca y párpados
+    f.pieza("piel", k=0.001, peso=1.2).elip((0, 1.905, 0.408 if barba else 0.272), (0.068, 0.042, 0.028), 0x4A1418, "labio")
+    f.parpados(0.124, y, 0.262, (0.071, a + 0.012, 0.072), tono(piel, 0.93))
     return p
 
 

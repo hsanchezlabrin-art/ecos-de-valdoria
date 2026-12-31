@@ -42,3 +42,21 @@ Para revisarlas: `test/muestra.html?limpio` y en la consola `await desfile('mons
 
 En `test/muestra.html`: `await tira('lagarto', 'corte', 7)` enseña un movimiento por cuadros y
 `await marcha(['npc_sanadora', 'gnomo:arcoiris'], 5)` hace correr a los modelos para ver la tela.
+
+## Criaturas y aldeanos vivos (todos)
+
+- `src/vida.js`: parpadeo, mirada al jugador, pasos según la velocidad, costumbres en reposo, anticipación del ataque, reacción
+  al golpe y muerte propia. Hay tres cuerpos: `cuatro` (cuatro patas, tabla `COSTUMBRES`), `bicho` (de pie, `POSTURA` y `DE_PIE`)
+  y `blando` (saltarines y voladores, `RATO` y `BLANDOS`); los búhos usan `cara`. Se activa si la figura tiene `parpL` y `parpR`.
+- `src/oficios.js`: el oficio de cada aldeano. `OFICIO` dice qué tareas hace y con qué objetos; `TAREA` mueve los brazos.
+  Dejan la tarea cuando el jugador se acerca o les habla. Los objetos son `obj_*` de `objetos.py` (crecen hacia +Y desde la mano).
+- Párpados y boca: tablas `PARPADO` y `LABIO` de `criaturas.py` (los pone `rostro`) o `f.parpados(...)` dentro de la figura;
+  en los aldeanos, `cara()` de `cuerpo.py`.
+- Una criatura nueva necesita: párpados en Blender y su fila en la tabla de `vida.js` que corresponda a su cuerpo.
+- La anticipación es solo visual: el servidor sigue decidiendo cuándo entra el golpe.
+- `src/ondas.js`: ondas, estela y salpicaduras de quien anda o nada (24 m alrededor del jugador). Se apaga a los 7 s sin nadie en el agua.
+
+En `test/muestra.html`:
+- `await probarVida()` pasa los 68 modelos por todas sus costumbres, pelea, muerte y regreso, y avisa de errores (menos de 1 minuto).
+- `await vida('lobo_madera', { en: [0.5, 3.2], hace: 'aulla' })` enseña un modelo en varios instantes;
+  también acepta `vel`, `ataca`, `golpe`, `cae`, `habla` y `alerta`. `reparto([...])` pone varios modelos distintos en fila.

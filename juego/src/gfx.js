@@ -578,7 +578,8 @@
     return g;
   }
   function waterMaterial() {
-    return new THREE.ShaderMaterial({
+    const O = V.Ondas; // ondas de los que caminan por el agua (ondas.js)
+    const m = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       fog: true,
@@ -613,6 +614,7 @@
         varying vec3 vW; varying vec2 vP0; varying float vAmp, vCrest;
         ${GROUND_GLSL}
         ${WAVES}
+        ${O ? O.GLSL : 'vec3 onda(vec2 p){ return vec3(0.0); }'}
         ${NOISE_GLSL}
         #include <fog_pars_fragment>
         void main(){
@@ -623,6 +625,7 @@
           float n2 = vnoise(p * 0.9 - vec2(time * 0.11, time * 0.21));
           vec3 wd, n; waves(vP0, time, max(vAmp, 0.25), wd, n);
           n = normalize(n + vec3((n1 - 0.5) * 0.16 + cos((p.x + p.y) * 2.3 + time * 1.7) * 0.02, 0.0, (n2 - 0.5) * 0.16 + cos((p.x - p.y) * 2.1 + time * 1.4) * 0.02));
+          vec3 on = onda(p); n = normalize(n - vec3(on.x, 0.0, on.y) * 2.4);
           vec3 v = normalize(cameraPosition - vW);
           float fres = pow(1.0 - max(dot(v, n), 0.0), 4.0);
           vec3 shallow = vec3(0.24, 0.42, 0.40);
@@ -640,6 +643,9 @@
           float edge = 0.28 + 0.12 * sin(time * 1.6 + p.x * 0.7 + p.y * 0.5);
           float foam = (1.0 - smoothstep(0.0, edge, depth)) * smoothstep(0.35, 0.7, vnoise(p * 3.0 + time * 0.4) + 0.3);
           foam = max(foam, smoothstep(0.15, 0.24, vCrest) * smoothstep(0.45, 0.75, vnoise(p * 2.2 + time * 0.3)) * 0.6);
+          // Las ondas de los pasos: cresta clara y espuma donde el agua se levanta más
+          c *= 1.0 + clamp(dot(on.xy, vec2(0.6, 0.8)) * 1.5 + on.z * 2.0, -0.30, 0.45);
+          foam = max(foam, smoothstep(0.030, 0.085, on.z) * smoothstep(0.35, 0.65, vnoise(p * 6.0 + time * 0.5)) * 0.6);
           c = mix(c, light * 1.2, foam * 0.75);
           float a = mix(0.45, 0.9, smoothstep(0.0, 1.6, depth));
           a = max(a, foam * 0.8);
@@ -648,6 +654,8 @@
           #include <fog_fragment>
         }`,
     });
+    if (O) Object.assign(m.uniforms, O.U);
+    return m;
   }
 
   // ---------- Pasto ----------

@@ -154,12 +154,12 @@
 
     // Une escena, aire y nubes, y da la sombra de las nubes sobre el suelo
     const mixM = mat(
-      `varying vec2 vUv; uniform sampler2D tScene, tAir, tClouds; uniform vec2 uLow; uniform vec3 uSun; uniform float uNight, uAtmos, uClouds, uDay; uniform mat4 uVP; ${REC} ${CLOUD} ${LUT} ${V.Gfx.WAVES}
+      `varying vec2 vUv; uniform sampler2D tScene, tAir, tClouds; uniform vec2 uLow; uniform vec3 uSun; uniform float uNight, uAtmos, uClouds, uDay; uniform mat4 uVP; ${REC} ${CLOUD} ${LUT} ${V.Gfx.WAVES} ${V.Ondas ? V.Ondas.GLSL : 'vec3 onda(vec2 p){ return vec3(0.0); }'}
       float lin(float z){ return 1.0 / max(1e-5, 1.0 - z); }
       // Reflejo de la escena en el agua: sigue el rayo reflejado por la imagen hasta chocar con algo
       vec3 water(vec3 c, float z){ vec3 g = wpos(vUv, z); vec3 r = c;
         #if REFL > 0
-          const float WY = ${V.Terrain.WATER_Y.toFixed(2)}; if (g.y < WY - 0.04 && uCam.y > WY + 0.1){ vec3 d = normalize(g - uCam); float D = (WY - uCam.y) / d.y; vec3 p = uCam + d * D; vec3 disp, n; waves(p.xz, uTime, max(smoothstep(0.15, 2.6, (WY - g.y)), 0.25) * (1.0 - smoothstep(50.0, 130.0, D)), disp, n); n = normalize(mix(vec3(0.0, 1.0, 0.0), n, 0.55));
+          const float WY = ${V.Terrain.WATER_Y.toFixed(2)}; if (g.y < WY - 0.04 && uCam.y > WY + 0.1){ vec3 d = normalize(g - uCam); float D = (WY - uCam.y) / d.y; vec3 p = uCam + d * D; vec3 disp, n; waves(p.xz, uTime, max(smoothstep(0.15, 2.6, (WY - g.y)), 0.25) * (1.0 - smoothstep(50.0, 130.0, D)), disp, n); vec3 on = onda(p.xz); n = normalize(mix(vec3(0.0, 1.0, 0.0), n, 0.55) - vec3(on.x, 0.0, on.y) * 1.1);
             vec3 R = reflect(d, n); R.y = abs(R.y); float t = 0.35 * (0.6 + 0.8 * ign(gl_FragCoord.xy, 0.0)); float hit = 0.0; vec2 hu = vec2(0.0);
             for (int i = 0; i < REFL; i++){ vec3 q = p + R * t; vec4 s = uVP * vec4(q, 1.0); vec2 u = s.xy / s.w * 0.5 + 0.5; float on = step(0.0, s.w) * step(0.0, u.x) * step(u.x, 1.0) * step(0.0, u.y) * step(u.y, 1.0); float zz = textureLod(tDepth, u, 0.0).r; vec3 h = wpos(u, zz); float a = distance(q, uCam), b = distance(h, uCam);
               if (hit < 0.5 && on > 0.5 && zz < 0.9999999 && a > b && a - b < 0.6 + t * 0.55 && h.y > WY - 0.1){ hit = 1.0; hu = u; } t *= 1.0 + 6.0 / float(REFL); }
@@ -175,7 +175,7 @@
           vec2 f = vUv * uLow - 0.5, b = floor(f); f -= b; float lz = lin(z); vec4 s = vec4(0.0); float w = 0.0;
           for (int y = -WIDE; y < 2 + WIDE; y++) for (int x = -WIDE; x < 2 + WIDE; x++){ vec2 u = (b + vec2(x, y) + 0.5) / uLow; vec2 e = vec2(x, y) - f; float k = exp(-dot(e, e) * 0.35); k = (k + 0.002) / (0.02 + abs(lin(texture2D(tDepth, u).r) - lz) / lz); s += texture2D(tAir, u) * k; w += k; } s /= w; c = c * s.a + s.rgb; }
         gl_FragColor = vec4(c, 1.0); }`,
-      { ...U, tScene: { value: null }, tAir: { value: null }, tClouds: { value: null }, uLow: { value: new THREE.Vector2() }, uAtmos: { value: 1 }, uClouds: { value: 1 }, uDay: { value: 1 }, uVP: { value: new THREE.Matrix4() } },
+      { ...U, ...(V.Ondas ? V.Ondas.U : {}), tScene: { value: null }, tAir: { value: null }, tClouds: { value: null }, uLow: { value: new THREE.Vector2() }, uAtmos: { value: 1 }, uClouds: { value: 1 }, uDay: { value: 1 }, uVP: { value: new THREE.Matrix4() } },
       { WIDE: 1, REFL: 14 }
     );
 

@@ -2077,6 +2077,11 @@
     }
     root.position.set(ent.pos.x, ent.pos.y, ent.pos.z);
     root.rotation.y = ent.facing;
+    if (ent.kind === 'mob' && V.Vida) { // reacciona cuando le baja la vida
+      if (ent.hp < v.hp0 && !ent.dead) V.Vida.golpe(ent.model);
+      v.hp0 = ent.hp;
+      ent.model.alerta = ent.aggro && !ent.stunned;
+    }
     if (ent.kind === 'player' || (ent.def && ent.def.mech)) stateBubbles(ent, dt);
     // Saltito de los monstruos atrapados en un combo
     if (v.hopT > 0) {
@@ -2166,6 +2171,17 @@
     return { x: dx / len, z: dz / len };
   }
 
+  // Los que pueden estar dentro del agua: la mueven al pasar (ondas.js)
+  const mojados = [];
+  function bathers() {
+    mojados.length = 0;
+    const near = (e) => P && Math.abs(e.pos.x - P.pos.x) + Math.abs(e.pos.z - P.pos.z) < 16;
+    for (const q of net.players.values()) if (q.model && !q.hidden && !q.dead && near(q)) mojados.push({ id: q, pos: q.pos, r: q.mounted ? 0.62 : 0.42, swim: q.swimming, fly: q.mounted === 2 });
+    if (P && P.model && !P.dead && !net.players.has(P.id)) mojados.push({ id: P, pos: P.pos, r: P.mounted ? 0.62 : 0.42, swim: P.swimming, fly: P.mounted === 2 });
+    for (const m of G.mobs) if (m.model && !m.hidden && !m.dead && near(m)) mojados.push({ id: m, pos: m.pos, r: 0.38 * (m.def.scale || 1), fly: !!m.model.fly });
+    return mojados;
+  }
+
   // Personajes que se mueven con su propia velocidad en el desenfoque de movimiento (tú y los cercanos)
   if (V.Cine) V.Cine.bodies = () => {
     const out = [];
@@ -2208,7 +2224,7 @@
 
   V.Game = {
     PROTOCOL, connect, register, login, resume, logout, exitWorld, createChar, deleteChar, play,
-    setTarget, attackTarget, targetNearest, moveTo, talkTo, selectNpc, selectPlayer, useSkill, countItem, usePotion,
+    bathers, setTarget, attackTarget, targetNearest, moveTo, talkTo, selectNpc, selectPlayer, useSkill, countItem, usePotion,
     clickInventory, useItem, sellItem, destroyItem, unequip, buyItem, respawnPlayer, update, sendChat, sendPhrase, report, classQuest, toggleGems, hatch, toggleMount,
     invite, inviteByName, answerInvite, leaveParty, kickFromParty, guild, emote, sysCmd,
     // Mercado entre jugadores (el servidor valida todo)

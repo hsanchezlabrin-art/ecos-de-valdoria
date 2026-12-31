@@ -462,6 +462,159 @@ def obj_letrero():
 
 
 @figura
+def obj_yunque():
+    """Yunque sobre un tocón, con una barra al rojo encima."""
+    f = Fig("obj_yunque", 3000)
+    t = f.pieza("madera", k=0.03, relieve="corteza", amp=0.016)
+    t.cil((0, 0.24, 0), 0.32, 0.48, 0x7A5636, "rig", r2=0.28, rd=0.04)
+    a = f.pieza("metal", k=0.025, relieve="suave", amp=0.004)
+    a.caja((0, 0.52, 0), (0.46, 0.09, 0.30), 0x4A4E56, "rig", rd=0.03)
+    a.caja((0, 0.63, 0), (0.26, 0.18, 0.18), 0x4A4E56, "rig", rd=0.05, k=0.06)
+    a.caja((0.02, 0.765, 0), (0.56, 0.13, 0.25), 0x646A74, "rig", rd=0.025, k=0.04)
+    a.caps((-0.24, 0.775, 0), (-0.52, 0.80, 0), 0.075, 0.018, 0x646A74, "rig", k=0.04)
+    f.pieza("luz", k=0.01).caja((0.06, 0.850, 0.0), (0.40, 0.035, 0.060), 0xFF7A2A, "rig", rd=0.012, rot=(0, 0.25, 0))
+    return f
+
+
+# ---------- Lo que usan los aldeanos en su oficio (los de mano se toman por el origen y crecen hacia +Y) ----------
+@figura
+def obj_mortero():
+    """Mortero de piedra sobre un tocón, con hierbas."""
+    f = Fig("obj_mortero", 3000)
+    f.pieza("madera", k=0.03, relieve="corteza", amp=0.016).cil((0, 0.33, 0), 0.27, 0.66, 0x7A5636, "rig", r2=0.24, rd=0.04)
+    m = f.pieza("piedra", k=0.02, relieve="suave", amp=0.005)
+    m.cil((0, 0.70, 0), 0.10, 0.08, 0xA8A298, "rig", rd=0.02)
+    m.elip((0, 0.84, 0), (0.17, 0.15, 0.17), 0xB4AEA4, "rig")
+    m.elip((0, 0.97, 0), (0.15, 0.16, 0.15), 0x8E887E, "rig", resta=True, k=0.01)
+    h = f.pieza("tela", k=0.012)
+    h.elip((0, 0.865, 0), (0.115, 0.03, 0.115), 0x6AA848, "rig")
+    for i in range(7):
+        a = i / 7 * 6.283
+        h.elip((math.sin(a) * 0.20 - 0.02, 0.675, math.cos(a) * 0.20), (0.055, 0.012, 0.024), 0x7FBE5A if i % 2 else 0x4F8A34, "rig", rot=(0, a, 0.15))
+    return f
+
+
+@figura
+def obj_maja():
+    f = Fig("obj_maja", 500)
+    f.pieza("piedra", k=0.03).caps((0, -0.24, 0), (0, 0.10, 0), 0.048, 0.028, 0xC4BEB2, "rig")
+    return f
+
+
+@figura
+def obj_moneda():
+    f = Fig("obj_moneda", 400)
+    m = f.pieza("metal", k=0.004)
+    m.cil((0, 0, 0), 0.070, 0.022, 0xF0C040, "rig", rot=(math.pi / 2, 0, 0), rd=0.006)
+    m.toro((0, 0, 0), 0.062, 0.012, 0xFFDC70, "rig", rot=(math.pi / 2, 0, 0))
+    return f
+
+
+@figura
+def obj_pluma():
+    f = Fig("obj_pluma", 500)
+    p = f.pieza("tela", k=0.012)
+    p.elip((0, 0.20, -0.02), (0.045, 0.17, 0.012), 0xF4F0E6, "rig", rot=(-0.12, 0, 0))
+    p.caps((0, -0.10, 0), (0, 0.34, -0.04), 0.009, 0.006, 0xC8B890, "rig", k=0.004)
+    return f
+
+
+@figura
+def obj_libro():
+    """Libro de cuentas abierto: el lector lo sostiene por el lomo, las hojas miran a +Y."""
+    f = Fig("obj_libro", 1100)
+    c = f.pieza("cuero", k=0.01)
+    c.caja((-0.125, 0.0, 0), (0.255, 0.030, 0.34), 0x7A3A2A, "rig", rot=(0, 0, -0.14), rd=0.012, sim=True)
+    p = f.pieza("hueso", k=0.01)
+    p.caja((-0.115, 0.034, 0), (0.215, 0.044, 0.30), 0xFBF4E2, "rig", rot=(0, 0, -0.10), rd=0.016, sim=True)
+    t = f.pieza("piel", k=0.001)
+    for i in range(4):
+        t.caja((-0.115, 0.066 + 0.004, -0.09 + i * 0.055), (0.14 - 0.03 * (i % 2), 0.008, 0.010), 0x6A5644, "rig", rot=(0, 0, -0.10), rd=0.003, sim=True)
+    return f
+
+
+@figura
+def obj_catalejo():
+    """Catalejo: el ojo va en el origen y apunta hacia +Y."""
+    f = Fig("obj_catalejo", 1000)
+    m = f.pieza("metal", k=0.006)
+    m.cil((0, 0.09, 0), 0.036, 0.20, 0xD8A840, "rig", rd=0.008)
+    m.cil((0, 0.42, 0), 0.058, 0.24, 0xD8A840, "rig", rd=0.008)
+    m.toro((0, 0.54, 0), 0.056, 0.013, 0xF6D878, "rig")
+    f.pieza("cuero", k=0.006).cil((0, 0.26, 0), 0.047, 0.20, 0x6B3A22, "rig", rd=0.008)
+    f.pieza("cristal", k=0.001).elip((0, 0.535, 0), (0.048, 0.012, 0.048), 0x9FD8FF, "rig")
+    return f
+
+
+@figura
+def obj_escoba():
+    f = Fig("obj_escoba", 1600)
+    f.pieza("madera", k=0.01).caps((0, -0.95, 0), (0, 0.62, 0), 0.028, 0.024, 0x9A7448, "rig")
+    p = f.pieza("pelo", k=0.03, relieve="pelaje", amp=0.012, e=1.6)
+    p.cil((0, -1.16, 0), 0.17, 0.36, 0xD8B45A, "rig", r2=0.065, rd=0.03)
+    f.pieza("cuero", k=0.01).toro((0, -0.99, 0), 0.066, 0.018, 0xB8442E, "rig")
+    return f
+
+
+@figura
+def obj_atril():
+    """Atril de subastador con su taco para el mazo (lo que dice queda mirando a +Z)."""
+    f = Fig("obj_atril", 2600)
+    w = f.pieza("madera", k=0.015, relieve="tablas", amp=0.008)
+    w.caja((0, 0.06, 0), (0.66, 0.12, 0.46), 0x6E4A2C, "rig", rd=0.03)
+    w.caja((0, 0.52, 0), (0.48, 0.86, 0.30), 0x8A5E36, "rig", rd=0.03)
+    w.caja((0, 0.98, 0), (0.70, 0.07, 0.46), 0xA87848, "rig", rd=0.025)
+    f.pieza("madera", k=0.01).cil((0.20, 1.035, -0.06), 0.095, 0.05, 0x5A3A22, "rig", rd=0.012)
+    m = f.pieza("metal", k=0.006)
+    m.toro((0, 0.60, 0.155), 0.11, 0.020, 0xE0B040, "rig", rot=(math.pi / 2, 0, 0))
+    m.elip((0, 0.60, 0.155), (0.055, 0.055, 0.022), 0xF6D878, "rig")
+    f.pieza("hueso", k=0.004).caja((-0.15, 1.025, -0.02), (0.26, 0.018, 0.30), 0xFBF4E2, "rig", rd=0.006)
+    return f
+
+
+@figura
+def obj_mazo():
+    f = Fig("obj_mazo", 800)
+    w = f.pieza("madera", k=0.01)
+    w.caps((0, -0.08, 0), (0, 0.24, 0), 0.022, 0.018, 0x9A6A3C, "rig")
+    w.cil((0, 0.28, 0), 0.062, 0.20, 0x6E4424, "rig", rot=(math.pi / 2, 0, 0), rd=0.012)
+    m = f.pieza("metal", k=0.004)
+    for z in (-0.06, 0.06):
+        m.toro((0, 0.28, z), 0.062, 0.010, 0xE0B040, "rig", rot=(math.pi / 2, 0, 0))
+    return f
+
+
+@figura
+def obj_caja():
+    """Caja de mercancía abierta, con telas y frascos."""
+    f = Fig("obj_caja", 3000)
+    w = f.pieza("madera", k=0.010, relieve="tablas", amp=0.010)
+    for z in (-0.26, 0.26):
+        w.caja((0, 0.26, z), (0.74, 0.50, 0.05), 0x9A6E40, "rig", rd=0.015)
+    for x in (-0.36, 0.36):
+        w.caja((x, 0.26, 0), (0.05, 0.50, 0.52), 0x8A5E36, "rig", rd=0.015)
+    w.caja((0, 0.05, 0), (0.72, 0.06, 0.52), 0x8A5E36, "rig", rd=0.015)
+    t = f.pieza("tela", k=0.03, relieve="pliegues", amp=0.010)
+    t.caja((-0.16, 0.46, 0.05), (0.34, 0.12, 0.38), 0xB84A5A, "rig", rd=0.05)
+    t.caja((0.18, 0.44, -0.10), (0.30, 0.12, 0.24), 0x4A7AB8, "rig", rd=0.05)
+    g = f.pieza("cristal", k=0.004)
+    g.elip((0.18, 0.53, 0.11), (0.065, 0.075, 0.065), 0x8AE0A0, "rig")
+    g.elip((0.05, 0.54, -0.12), (0.055, 0.065, 0.055), 0xF0A0D0, "rig")
+    c = f.pieza("madera", k=0.006)
+    c.cil((0.18, 0.62, 0.11), 0.024, 0.05, 0xC8A070, "rig", rd=0.006)
+    c.cil((0.05, 0.62, -0.12), 0.020, 0.05, 0xC8A070, "rig", rd=0.006)
+    return f
+
+
+@figura
+def obj_joya():
+    f = Fig("obj_joya", 500)
+    f.pieza("cristal", k=0.001).gema((0, 0.10, 0), (0.085, 0.13), 0x5AC8F0, "rig")
+    f.pieza("metal", k=0.004).toro((0, 0.02, 0), 0.045, 0.014, 0xF0C040, "rig")
+    return f
+
+
+@figura
 def obj_puesto():
     f = Fig("obj_puesto", 7000)
     w = f.pieza("madera", k=0.012, relieve="tablas", amp=0.012)

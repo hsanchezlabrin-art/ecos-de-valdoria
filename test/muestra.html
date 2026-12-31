@@ -42,7 +42,7 @@ const OLD = qs.has('antes');
 const $ = (id) => document.getElementById(id);
 const load = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = `${src}?t=${Date.now()}`; s.onload = res; s.onerror = () => rej(new Error(src)); document.head.append(s); });
 (async () => {
-  for (const f of ['version', 'state', 'config', 'data', 'terrain', 'gfx', 'pbr', 'natura', 'cine', 'polvo', 'tela', 'humo', 'captura_datos', 'captura', 'figuras_datos', 'figuras', 'models', 'actors', 'world']) await load(`../juego/src/${f}.js`);
+  for (const f of ['version', 'state', 'config', 'data', 'terrain', 'gfx', 'pbr', 'natura', 'cine', 'polvo', 'tela', 'humo', 'ondas', 'vida', 'oficios', 'captura_datos', 'captura', 'figuras_datos', 'figuras', 'models', 'actors', 'world']) await load(`../juego/src/${f}.js`);
   const base = document.createElement('base'); base.href = '../juego/'; document.head.prepend(base);
   await V.Actors.request('elfo', 'm');
   await V.Actors.preload(() => {});
@@ -166,6 +166,8 @@ function start() {
       dense(pos);
       V.Tela.update(dt, pos);
       V.Humo.update(dt, scene);
+      if (!window.ONDAS) window.ONDAS = V.Ondas.create(renderer, scene);
+      if (ONDAS) ONDAS.update(dt, pos, [{ id: 'yo', pos, r: 0.42 }]);
       V.Figuras.update(dt, camera.position);
       if (dust && dust.mesh.visible) dust.update(dt, pos, pos);
     }
@@ -270,7 +272,60 @@ function start() {
     }
     return V.Tela.count();
   };
+  // Un modelo vivo visto en varios instantes: await vida('lobo_madera', { hace: 'aulla', en: [0.5, 1.5, 3] })
+  // · { vel: 5 } camina o corre · { ataca: 1 } · { golpe: 1 } · { cae: 1 } · { habla: 1 } · { alerta: 1 }
+  window.vida = (who, { en = [0, 0.3, 0.6, 0.9, 1.2], gap, giro, ...o } = {}) => reparto(en.map((u) => ({ who, en: u, ...o })), { gap, giro });
+  // Varios modelos a la vez, cada uno en su instante: await reparto([{ who: 'rana', hace: 'croa', en: 1 }, …], { alto: 2 })
+  const crea = (who) => {
+    const D = V.Data, M = V.Models;
+    if (who.startsWith('npc_')) return M.buildNpc(D.NPCS.find((d) => 'npc_' + d.id === who));
+    const [tipo, forma] = who.split('_');
+    return D.PETS[tipo] && forma ? M.buildPet(tipo, forma) : M.buildMob(D.MOBS[who]);
+  };
+  window.crea = crea;
+  window.reparto = async (list, { gap = 2.1, giro = 0.9, alto = 0 } = {}) => {
+    for (const m of parade) scene.remove(m.root);
+    const M = V.Models, n = list.length, face = cam.yaw + giro;
+    parade = list.map(({ who }) => {
+      const m = crea(who);
+      V.Pbr.dress(m);
+      if (alto) m.root.scale.setScalar(alto / (m.fig.data.alto * m.scale));
+      scene.add(m.root);
+      return m;
+    });
+    hero.root.visible = false;
+    for (let i = 0; i < 300 && parade.some((m) => !m.fig.ready); i++) await new Promise((r) => setTimeout(r, 50));
+    const T0 = (G.time += 100);
+    list.forEach(({ who, en = 0, hace, vel = 0, ataca, golpe, cae, habla, alerta }, i) => {
+      const m = parade[i], o = (i - (n - 1) / 2) * gap, PRE = 1.6, dt = 1 / 60;
+      V.Vida.fija = hace || null;
+      V.Oficios.fija = who.startsWith('npc_') ? hace || null : null;
+      m.fig.seed = 3;
+      let atk = 0;
+      for (let u = -PRE; u <= en + 1e-6; u += dt) {
+        const back = vel * (u - en);
+        m.root.position.set(pos.x + Math.cos(cam.yaw) * o + Math.sin(face) * back, 0, pos.z - Math.sin(cam.yaw) * o + Math.cos(face) * back);
+        m.root.position.y = heightAt(m.root.position.x, m.root.position.z);
+        m.root.rotation.y = face;
+        G.time = T0 + u;
+        m.alerta = !!(ataca || alerta);
+        if (hace && m.vida && u < 0) { m.vida.prox = G.time - 1; m.vida.atento = 0; m.vida.hace = null; m.vida.r0 = G.time; }
+        if (m.vida) { m.vida.hs = 1; if (!hace) m.vida.prox = 1e9; }
+        if (ataca && u >= 0 && u < dt) atk = 1;
+        if (golpe && u >= 0 && u < dt) V.Vida.golpe(m);
+        if (habla) m.habla = 1e9;
+        if (cae && u >= 0) M.animateDeath(m, Math.min(1, u * 2.5 + 0.01));
+        else M.animateModel(m, G.time, vel ? 1 : 0, atk, 0);
+        atk = Math.max(0, atk - dt * 2.2);
+      }
+    });
+    G.time = T0;
+    V.Oficios.fija = V.Vida.fija = null;
+    for (let i = 0; i < 12; i++) { step(0.001); await new Promise((r) => setTimeout(r, 40)); }
+    return n;
+  };
   load('../test/medir.js');
+  load('../test/probar_vida.js');
   window.SAMPLE = { get dense() { return scene.getObjectByName('suelo denso'); }, step, pos, hit, G, renderer, natura, dust, hero, set yaw(v) { yaw = v; }, keys };
   $('msg').hidden = true;
   $('msg').style.display = 'none';

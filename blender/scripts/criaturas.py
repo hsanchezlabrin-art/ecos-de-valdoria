@@ -14,8 +14,48 @@ FIGS = {}
 
 
 def figura(fn):
-    FIGS[fn.__name__] = fn
-    return fn
+    def arma():
+        return rostro(fn())
+    arma.__name__ = fn.__name__
+    FIGS[fn.__name__] = arma
+    return arma
+
+
+# ---------- Lo que da vida a la cara (lo mueve V.Vida en el juego) ----------
+# Color y tipo del párpado; el lugar sale de los ojos que hizo f.ojos()
+PARPADO = {
+    "hongo": (0xD9C7A4, "piel"), "cangrejo": (0xC2562F, "escama"), "duende": (0x76A63E, "piel"), "avispa": (0xDDAA2C, "escama"),
+    "slime": (0xCC6A1E, "piel"), "lagarto_fuego": (0xBE5430, "escama"), "salamandra": (0x4A4440, "gelpiel"), "elemental": (0xF2C24E, "piel"),
+    "grifo": (0xE2D4B8, "piel"), "muneco_nieve": (0xD4E2F0, "nieve"), "pinguino": (0xDED6C4, "piel"), "yeti": (0x7C94AC, "piel"),
+    "luciernaga": (0x5E533E, "escama"), "glotona": (0xC03C78, "gelpiel"), "escarabajo": (0x7A5634, "metal"), "cactus": (0x529A3E, "piel"),
+    "espiritu_prisma": (0xF08AC8, "piel"), "perro_pet": (0xBE8850, "pelo"), "perro_mount": (0x747984, "pelo"), "perro_glider": (0xA0ACBC, "pelo"),
+    "buho_pet": (0x8A6E52, "pelo"), "buho_mount": (0xB08C56, "pelo"), "buho_glider": (0xBE9A4E, "pelo"),
+}
+# Hueco de la boca: centro (y, z), medio ancho, medio alto y hueso
+LABIO = {
+    "hongo": (0.215, 0.262, 0.036, 0.032, "rig"), "cangrejo": (0.362, 0.385, 0.070, 0.045, "rig"), "duende": (1.750, 0.362, 0.100, 0.055, "head"),
+    "avispa": (0.464, 0.590, 0.036, 0.030, "head"), "slime": (0.303, 0.476, 0.072, 0.058, "head"), "murcielago": (0.552, 0.318, 0.052, 0.040, "head"),
+    "murcielago_luna": (0.552, 0.318, 0.052, 0.040, "head"), "salamandra": (0.582, 1.000, 0.120, 0.052, "head"), "elemental": (0.812, 0.266, 0.055, 0.046, "head"),
+    "muneco_nieve": (1.690, 0.312, 0.060, 0.044, "head"), "yeti": (1.182, 0.832, 0.105, 0.062, "head"), "reina_escarcha": (1.945, 0.262, 0.050, 0.040, "head"),
+    "rana": (0.428, 0.362, 0.200, 0.072, "head"), "luciernaga": (0.914, 0.503, 0.036, 0.030, "head"), "escarabajo": (0.402, 0.574, 0.042, 0.032, "head"),
+    "momia": (1.900, 0.300, 0.072, 0.062, "head"), "cactus": (0.702, 0.322, 0.060, 0.046, "head"), "esfinge": (1.417, 0.778, 0.060, 0.044, "head"),
+    "espiritu_prisma": (0.863, 0.334, 0.046, 0.036, "head"), "gargola": (1.140, 0.960, 0.090, 0.052, "head"), "rey_tronco": (1.490, 0.448, 0.180, 0.100, "head"),
+    "perro_pet": (1.062, 0.985, 0.062, 0.042, "head"), "perro_mount": (1.062, 0.985, 0.062, 0.042, "head"), "perro_glider": (1.062, 0.985, 0.062, 0.042, "head"),
+}
+
+
+def rostro(f):
+    hay = {h[0] for h in f.huesos}
+    if f.nombre in PARPADO and "parpL" not in hay:
+        x, y, z, r, h, alto, blanco = f.ojo
+        col, tipo = PARPADO[f.nombre]
+        k = (1.70, 1.36 * alto * 1.14, 1.34, 0.40) if blanco else (1.34, alto * 1.24, 1.26, 0.20)
+        f.parpados(x, y, z - r * k[3], (r * k[0], r * k[1], r * k[2]), col, tipo, h)
+    if f.nombre in LABIO:
+        y, z, w, a, h = LABIO[f.nombre]
+        f.hueso("labio", h, (0, y, z))
+        f.pieza("piel", k=0.001, peso=1.2).elip((0, y, z), (w, a, 0.030), 0x4A1418, "labio")
+    return f
 
 
 # ---------- Bases ----------
@@ -141,8 +181,12 @@ def oveja():
     w = f.pieza("lana", k=0.10, relieve="lana", amp=0.075)
     w.caja((0, 0.90, -0.03), (0.92, 0.80, 1.22), 0xF6F2E8, "lomo", rd=0.30)
     w.elip((0, 0.93, -0.70), 0.15, 0xF6F2E8, "cola0", k=0.05)
-    w.elip((0, 1.26, 0.62), (0.25, 0.17, 0.22), 0xFFFBF2, "head", k=0.06)
     w.elip((0, 0.98, 0.48), (0.34, 0.33, 0.22), 0xF6F2E8, "lomo", k=0.12)
+    g = f.pieza("lana", k=0.06, relieve="lana", amp=0.06)  # copete aparte: así la cabeza baja sin estirar la lana
+    g.elip((0, 1.22, 0.63), (0.23, 0.14, 0.19), 0xFFFBF2, "head")
+    n = f.pieza("piel", k=0.06)  # cuello, asoma al pastar
+    n.caps((0, 0.92, 0.42), (0, 1.00, 0.72), 0.19, 0.16, 0x3F3833, "lomo", k=0.10)
+    n.elip((0, 1.00, 0.74), 0.15, 0x3F3833, "head", k=0.10)
     c = f.pieza("piel", k=0.06)
     c.caja((0, 1.02, 0.76), (0.40, 0.42, 0.36), 0x3F3833, "head", rd=0.14)
     c.caja((0, 0.93, 0.93), (0.29, 0.23, 0.18), 0x544A43, "head", rd=0.08)
@@ -153,7 +197,10 @@ def oveja():
     f.ojos(0.125, 1.08, 0.925, 0.05, blanco=0xFFFFFF)
     h = f.pieza("piel", k=0.004)
     h.elip((-0.05, 0.96, 1.02), (0.018, 0.026, 0.014), 0x1E1916, "head", sim=True)
-    h.caps((-0.06, 0.875, 1.012), (0.06, 0.875, 1.012), 0.010, 0.010, 0x1E1916, "boca")
+    h.caps((-0.06, 0.872, 1.018), (0.06, 0.872, 1.018), 0.010, 0.010, 0x1E1916, "boca")
+    q = f.pieza("piel", k=0.03)  # quijada: baja al masticar y balar
+    q.elip((0, 0.835, 0.935), (0.118, 0.040, 0.085), 0x544A43, "boca")
+    f.parpados(0.125, 1.08, 0.905, (0.084, 0.096, 0.066), 0x5C5048)
     return f
 
 
@@ -218,6 +265,7 @@ def lobo_madera():
     for x in (-0.055, 0.055):
         d.caps((x, 1.00, 1.11), (x, 0.93, 1.12), 0.018, 0.004, MARFIL, "head")
     f.ojos(0.115, 1.20, 0.885, 0.042, iris=0xF2C14A)
+    f.parpados(0.115, 1.20, 0.876, (0.056, 0.066, 0.052), 0x74583A, "madera")
     return f
 
 
@@ -352,6 +400,7 @@ def rey_tronco():
         k.elip((math.sin(a) * 0.455, 2.39, 0.02 + math.cos(a) * 0.455), 0.035, 0xF6D878, "head")
     e = f.pieza("luz", k=0.001)
     e.elip((-0.175, 1.82, 0.425), (0.068, 0.082, 0.04), 0xB6FF5A, "head", sim=True)
+    f.parpados(0.175, 1.82, 0.425, (0.080, 0.095, 0.054), 0x5E4028, "madera")
     return f
 
 
@@ -390,6 +439,7 @@ def _murcielago(f, C, G, cristales=False, luna=False):
     e.elip((-0.11, 0.73, 0.262), (0.065, 0.075, 0.045), 0xFFFFFF, "head", sim=True)
     e.elip((-0.105, 0.73, 0.288), (0.05, 0.06, 0.036), G if not luna else 0xF2C14A, "head", sim=True)
     e.elip((-0.10, 0.73, 0.305), (0.028, 0.040, 0.028), NEGRO, "head", sim=True)
+    f.parpados(0.108, 0.73, 0.268, (0.078, 0.088, 0.072), tono(C, 0.86), "pelo")
     return f
 
 
@@ -450,6 +500,7 @@ def golem(f, P, O, G, relieve="piedra", amp=0.034, tipo="piedra", e=1.0, vetas=T
         m.elip((0.82, 1.20, 0.16), (0.14, 0.11, 0.09), musgo, "rAnte")
     g = f.pieza("luz", k=0.01)
     g.caja((-0.13, 2.09, 0.355), (0.13, 0.085, 0.05), G, "head", rd=0.024, sim=True)
+    f.parpados(0.13, 2.09, 0.358, (0.098, 0.068, 0.046), tono(O, 0.92), tipo)
     if vetas:
         g.gema((0, 1.52, 0.36), (0.13, 0.17), G, "pecho", rot=(0, 0, 0), lados=6)
     return t
@@ -562,6 +613,7 @@ def mega_automata():
     e = f.pieza("luz", k=0.003)
     e.caja((-0.165, 2.16, 0.335), (0.19, 0.15, 0.05), 0xFF6A48, "head", rd=0.06, sim=True)
     e.elip((0, 2.72, 0), 0.085, 0xFF6A48, "antena")
+    f.parpados(0.165, 2.16, 0.335, (0.122, 0.100, 0.046), D, "metal")
     e.elip((0, 1.46, 0.44), (0.07, 0.07, 0.035), 0xFFC060, "engranaje")
     d = f.pieza("piedra", k=0.004)
     for i in range(5):
@@ -673,6 +725,18 @@ def dragon(f, C, V, O, M, cabezas=1, alas=True, ojos=0xFFD24A, ancho=1.0, cuerno
             oj.elip(T(s * 0.183, 1.572, 0.930), (0.026 * e, 0.054 * e, 0.030 * e), NEGRO, H)
             oj.elip(T(s * 0.183 + 0.018, 1.605, 0.955), 0.015 * e, 0xFFFFFF, H)
         j.caja(T(0, 1.285, 0.92), (0.34 * e, 0.10 * e, 0.42 * e), V, B, rd=0.05 * e)
+        # Por dentro: paladar oscuro y lengua, para cuando abre la boca
+        bo = f.pieza("piel", k=0.004)
+        bo.caja(T(0, 1.335, 0.90), (0.30 * e, 0.05 * e, 0.36 * e), 0x5A1A20, H, rd=0.02 * e)
+        bo.caja(T(0, 1.325, 0.89), (0.27 * e, 0.05 * e, 0.34 * e), 0x5A1A20, B, rd=0.02 * e)
+        bo.elip(T(0, 1.345, 0.94), (0.075 * e, 0.022 * e, 0.15 * e), 0xE8707A, B)
+        if not x:
+            f.parpados(0.186, 1.575, 0.888, (0.090, 0.100, 0.088), tono(C, 0.88), "escama")
+        elif x < 0:  # cabezas de los lados de la hidra: un par de párpados cada una
+            for n2, s in (("a", -1), ("b", 1)):
+                q = T(s * 0.186, 1.575, 0.888)
+                f.hueso(f"parp{n2}L", H, (q[0], q[1] + 0.10 * e, q[2]), sim=True)
+                f.pieza("escama", k=0.001, peso=1.4).elip(q, (0.090 * e, 0.100 * e, 0.088 * e), tono(C, 0.88), f"parp{n2}L", sim=True)
     if alas:
         ala_membrana(f, -0.22, 1.18, -0.05, 1.45, 0.72, M, C, dedos=3)
     f.tris = int(f.tris)
@@ -744,6 +808,7 @@ def caballero(f, A, S, G, D, plumas=None, ojos_col=0x9FD8FF, cuernos=False, nube
         n.caja((0, 1.90 - i * 0.055, 0.352), (0.18 - i * 0.03, 0.018, 0.04), 0x14121C, "head", rd=0.006)
     e = f.pieza("luz", k=0.002)
     e.elip((-0.115, 2.09, 0.318), (0.052, 0.032, 0.02), ojos_col, "head", sim=True)
+    f.parpados(0.115, 2.09, 0.318, (0.062, 0.042, 0.030), 0x14121C, "piedra")
     if plumas:
         f.hueso("pluma", "head", (0, 2.36, -0.10))
         p = f.pieza("lana", k=0.05, relieve="pelaje", amp=0.022, e=1.2)
@@ -916,7 +981,8 @@ def pinguino():
     c.tubo([(-0.42, 1.24, 0), (-0.60, 0.96, 0.02), (-0.66, 0.70, 0.05)], [0.095, 0.10, 0.045], N, ["lArm", "lAnte"], sim=True, k=0.05)
     p = f.pieza("cuerno", k=0.04)
     p.elip((0, 1.47, 0.42), (0.115, 0.055, 0.15), A, "head")
-    p.elip((0, 1.415, 0.40), (0.085, 0.03, 0.11), 0xD8802A, "head", k=0.01)
+    f.hueso("boca", "head", (0, 1.43, 0.30))
+    p.elip((0, 1.415, 0.40), (0.085, 0.03, 0.11), 0xD8802A, "boca", k=0.01)
     for i in range(3):
         p.caps((-0.20, 0.09, 0.06), (-0.20 + (i - 1) * 0.11, 0.045, 0.32), 0.085, 0.045, A, "lPie", sim=True)
     m = f.pieza("metal", k=0.01)
@@ -1001,6 +1067,7 @@ def dama(f, piel, pelo, vest, vest2, D, tris=None, ojos_col=0x3A7AC0, corona=Non
     b.tubo([(-0.045, 1.955, 0.272), (0, 1.943, 0.279), (0.045, 1.955, 0.272)], [0.010, 0.014, 0.010], 0xC0607A, "head")
     b.tubo([(-0.175, 2.195, 0.262), (-0.08, 2.205, 0.285)], [0.012, 0.014], tono(pelo, 0.7), "head", sim=True)
     b.elip((-0.185, 1.985, 0.238), (0.042, 0.024, 0.02), 0xF0A8B8, "head", sim=True)
+    f.parpados(0.124, 2.075, 0.262, (0.072, 0.097, 0.066), tono(piel, 0.90))
     o = f.pieza("metal", k=0.01)
     o.toro((0, 1.05, 0), 0.245, 0.032, D, "pecho")
     o.toro((0, 1.625, 0.01), 0.17, 0.028, D, "pecho")
@@ -1058,6 +1125,7 @@ def rana():
     b = f.pieza("piel", k=0.01)
     b.tubo([(-0.33, 0.50, 0.275), (-0.17, 0.445, 0.372), (0, 0.43, 0.392), (0.17, 0.445, 0.372), (0.33, 0.50, 0.275)], [0.012, 0.014, 0.015, 0.014, 0.012], 0x23501E, "head")
     b.elip((-0.05, 0.56, 0.372), 0.013, 0x23501E, "head", sim=True)
+    f.parpados(0.23, 0.78, 0.245, (0.118, 0.128, 0.110), 0x4C983E, "gelpiel")
     return f
 
 
@@ -1178,9 +1246,10 @@ def momia():
     c.caja((0, 1.36, 0), (0.70, 0.72, 0.44), V, "pecho", rd=0.19, afina=-0.12)
     c.caja((0, 0.94, 0), (0.52, 0.30, 0.38), V, "rig", rd=0.13)
     c.caja((0, 2.06, 0.02), (0.66, 0.66, 0.60), V, "head", rd=0.26)
-    c.caps((-0.44, 1.62, 0), (-0.47, 1.22, 0), 0.125, 0.105, V, "lArm", sim=True)
-    c.caps((-0.47, 1.22, 0), (-0.46, 0.88, 0.03), 0.105, 0.10, V, "lAnte", sim=True)
-    mano(c, -0.46, 0.80, V, 0.115)
+    b = f.pieza("tela", k=0.05, relieve="vendas", amp=0.022)  # brazos aparte: al alzarlos no estiran la cadera
+    b.caps((-0.44, 1.62, 0), (-0.47, 1.22, 0), 0.125, 0.105, V, "lArm", sim=True)
+    b.caps((-0.47, 1.22, 0), (-0.46, 0.88, 0.03), 0.105, 0.10, V, "lAnte", sim=True)
+    mano(b, -0.46, 0.80, V, 0.115)
     c.caps((-0.19, 0.82, 0), (-0.19, 0.42, 0), 0.15, 0.125, V, "lLeg", sim=True)
     c.caps((-0.19, 0.42, 0), (-0.19, 0.14, 0), 0.125, 0.125, V, "lPie", sim=True)
     c.elip((-0.19, 0.09, 0.08), (0.14, 0.09, 0.22), S, "lPie", sim=True)
@@ -1192,6 +1261,7 @@ def momia():
     s.tubo([(0.14, 0.92, 0.20), (0.18, 0.72, 0.28), (0.15, 0.54, 0.27)], [0.04, 0.036, 0.024], S, "rig")
     e = f.pieza("luz", k=0.002)
     e.elip((-0.115, 2.085, 0.325), (0.058, 0.05, 0.022), 0x8FF0C0, "head", sim=True)
+    f.parpados(0.115, 2.085, 0.325, (0.070, 0.061, 0.034), tono(V, 0.88), "tela")
     m = f.pieza("metal", k=0.012)
     m.toro((0, 1.68, 0.02), 0.27, 0.05, 0xE0B040, "pecho")
     g = f.pieza("cristal", k=0.001)
@@ -1285,6 +1355,7 @@ def esfinge():
     k = f.pieza("piel", k=0.005)
     k.tubo([(-0.21, 1.625, 0.765), (-0.12, 1.675, 0.798), (-0.05, 1.605, 0.798)], [0.014, 0.016, 0.012], 0x1A2A4A, "head", sim=True)
     k.caps((-0.20, 1.62, 0.765), (-0.27, 1.60, 0.71), 0.014, 0.008, 0x1A2A4A, "head", sim=True)
+    f.parpados(0.125, 1.61, 0.775, (0.076, 0.066, 0.058), tono(P, 0.90))
     k.tubo([(-0.065, 1.425, 0.782), (0, 1.415, 0.795), (0.065, 1.425, 0.782)], [0.012, 0.018, 0.012], 0xA84A3A, "head")
     return f
 
@@ -1341,6 +1412,7 @@ def gargola():
     ala_membrana(f, -0.24, 1.14, -0.04, 1.25, 0.66, 0x5A5080, O, dedos=3, tipo="piel", grueso=0.04)
     e = f.pieza("luz", k=0.002)
     e.elip((-0.135, 1.355, 0.875), (0.056, 0.042, 0.025), 0xC8B0FF, "head", rot=(0, 0, -0.2), sim=True)
+    f.parpados(0.135, 1.355, 0.878, (0.080, 0.070, 0.050), O, "piedra")
     e.placa((0, 1.45, 0.865), curva([(0.0, 0.055), (-0.05, 0.0), (0.0, -0.055), (-0.02, 0.0)], 6), 0.025, 0xE8E0FF, "head", rot=(-0.3, 0, 0))
     return f
 

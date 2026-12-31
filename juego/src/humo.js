@@ -38,22 +38,23 @@
       float ign(vec2 p, float f){ p += f * 5.588238; return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
       float n3(vec3 p){ vec4 a = textureLod(tNoise, p, 0.0); return a.r * 0.6 + a.g * 0.4; }
       float abre(float n){ return clamp((n - 0.35) / 0.29, 0.0, 1.0); } // el ruido vive entre 0.35 y 0.65: se estira para que haya bultos y huecos
-      float dens(vec3 p, bool fine){
+      void bulto(vec3 p, bool fine, inout float o){ // con «inout» y no «return»: Direct3D exige un valor inicial
         vec3 q = p - uAt.xyz; float d, s = 1.0 / max(uAt.w, 0.2);
         if (uKind < 0.5){ // columna
-          float h = q.y / uH; if (h < 0.0 || h > 1.0) return 0.0;
+          float h = q.y / uH; if (h < 0.0 || h > 1.0) return;
           vec2 c = uWind * pow(h, 1.5) * uH * 0.55 + vec2(sin(uTime * 0.7 + h * 5.0 + uSeed), cos(uTime * 0.6 + h * 4.3 + uSeed * 2.0)) * uAt.w * 0.9 * h;
-          float r = uAt.w * (0.8 + 3.6 * pow(h, 0.75)); d = 1.0 - length(q.xz - c) / r; if (d <= 0.0) return 0.0;
+          float r = uAt.w * (0.8 + 3.6 * pow(h, 0.75)); d = 1.0 - length(q.xz - c) / r; if (d <= 0.0) return;
           vec3 w = vec3(q.x - c.x * 0.6, q.y - uTime * 1.15, q.z - c.y * 0.6) * 0.15 / max(0.45, uAt.w * 2.4) + uSeed;
           float n = n3(w); if (fine) n = n * 0.72 + textureLod(tNoise, w * 3.1 + vec3(0.0, uTime * 0.02, 0.0), 0.0).g * 0.28;
-          d = min(d * 1.7, 1.0) - (1.0 - abre(n)) * (0.75 + 0.6 * h); return clamp(d * 4.5, 0.0, 1.0) * smoothstep(0.0, 0.03, h) * (1.0 - smoothstep(0.35, 1.0, h)); }
+          d = min(d * 1.7, 1.0) - (1.0 - abre(n)) * (0.75 + 0.6 * h); o = clamp(d * 4.5, 0.0, 1.0) * smoothstep(0.0, 0.03, h) * (1.0 - smoothstep(0.35, 1.0, h)); return; }
         float k = uAge, g = 1.0 - pow(1.0 - k, 3.0); // nube que se abre
         float R = uAt.w * (0.35 + 0.65 * g);
-        if (uKind < 1.5){ float r = length(q.xz) / R, y = q.y / (uAt.w * (0.16 + 0.34 * g)); if (y < 0.0) return 0.0; d = 1.0 - length(vec2((r - 0.62 * g) / (1.0 - 0.62 * g), y)); }
+        if (uKind < 1.5){ float r = length(q.xz) / R, y = q.y / (uAt.w * (0.16 + 0.34 * g)); if (y < 0.0) return; d = 1.0 - length(vec2((r - 0.62 * g) / (1.0 - 0.62 * g), y)); }
         else { q.y -= uAt.w * (0.25 + 0.55 * k); d = 1.0 - length(q * vec3(1.0, 1.15, 1.0)) / R; }
-        if (d <= 0.0) return 0.0; vec3 w = q * 0.36 * s / (0.6 + 0.8 * g) + uSeed + vec3(0.0, -k * 0.12, 0.0);
+        if (d <= 0.0) return; vec3 w = q * 0.36 * s / (0.6 + 0.8 * g) + uSeed + vec3(0.0, -k * 0.12, 0.0);
         float n = n3(w); if (fine) n = n * 0.7 + textureLod(tNoise, w * 2.9, 0.0).g * 0.3;
-        return clamp((min(d * 1.8, 1.0) - (1.0 - abre(n)) * (0.85 + 0.6 * k)) * 5.0, 0.0, 1.0) * (1.0 - smoothstep(0.45, 1.0, k)); }
+        o = clamp((min(d * 1.8, 1.0) - (1.0 - abre(n)) * (0.85 + 0.6 * k)) * 5.0, 0.0, 1.0) * (1.0 - smoothstep(0.45, 1.0, k)); return; }
+      float dens(vec3 p, bool fine){ float o = 0.0; bulto(p, fine, o); return o; }
       void main(){
         vec3 d = normalize(vW - uCam); vec2 uv = gl_FragCoord.xy / uLow2; float z = texture2D(tDepth, uv).r; vec4 g = uIVP * vec4(vec3(uv, z) * 2.0 - 1.0, 1.0); float D = z > 0.9999999 ? 1e5 : length(g.xyz / g.w - uCam);
         vec3 a = (uMin - uCam) / d, b = (uMax - uCam) / d, lo = min(a, b), hi = max(a, b); float t0 = max(max(lo.x, lo.y), max(lo.z, 0.3)), t1 = min(min(hi.x, hi.y), min(hi.z, D)); if (t1 <= t0) discard;

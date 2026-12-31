@@ -403,6 +403,7 @@ class Fig:
 
     def ojos(s, x, y, z, r, h="head", col=0x15110D, brillo=True, blanco=None, alto=1.25, iris=None):
         """Ojos húmedos con chispa de luz. blanco: con globo ocular."""
+        s.ojo = (x, y, z, r, h, alto, bool(blanco))
         o = s.pieza("ojo", k=0.001, peso=2.2)
         if blanco:
             o.elip((x, y, z - r * 0.62), (r * 1.5, r * 1.5 * alto * 0.9, r), blanco, h, sim=True)
@@ -413,6 +414,14 @@ class Fig:
             for sx in (1, -1):
                 o.elip((sx * x + r * 0.32, y + r * alto * 0.42, z + r * (0.66 if iris else 0.54)), r * 0.3, 0xFFFFFF, h)
         return o
+
+    def parpados(s, x, y, z, r, col, tipo="piel", h="head"):
+        """Párpados: gorritos sobre los ojos con su bisagra arriba. El juego los estira para parpadear
+        (V.Vida); aplastados quedan como el borde del ojo."""
+        s.hueso("parpL", h, (-x, y + r[1], z), sim=True)
+        p = s.pieza(tipo, k=0.001, peso=1.4)
+        p.elip((-x, y, z), r, col, "parpL", sim=True)
+        return p
 
 
 # ---------- Malla ----------

@@ -65,7 +65,7 @@ def persona(n, piel, ropa, piernas, pelo, tunica=False, largo=False, barba=False
     if barba:
         w = f.pieza("pelo", k=0.05, relieve="pelaje", amp=0.014)
         w.tubo([(-0.27, 2.02, 0.10), (-0.21, 1.87, 0.22), (0, 1.80, 0.27)], [0.05, 0.085, 0.11], pelo, "head", sim=True)
-        w.tubo([(0, 1.84, 0.25), (0, 1.64, 0.29), (0, 1.46, 0.27)], [0.14, 0.11, 0.03], pelo, "head")
+        w.tubo([(0, 1.84, 0.25), (0, 1.64, 0.29), (0, 1.46, 0.27)], [0.14, 0.11, 0.03], pelo, "boca")
         w.tubo([(0, 1.945, 0.330), (-0.10, 1.935, 0.315), (-0.19, 1.965, 0.260)], [0.034, 0.036, 0.012], tono(pelo, 1.12), "head", sim=True)
     f.extra["mano"] = [0, -0.095, 0.03]  # desde la muñeca
     f.extra["abre"] = 0.10 if tunica or barba else 0.07
